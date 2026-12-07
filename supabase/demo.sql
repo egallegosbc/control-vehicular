@@ -8,10 +8,13 @@
 --   · 3 sucursales (Sucursal A, B y C)
 --   · 4 choferes
 --   · 12 vehículos repartidos en sucursales, tipos y estados
+--   · Módulo de Rentas encendido, 3 destinos, 4 clientes (uno en lista negra)
+--   · 4 rentas: una en curso, una atrasada, una reservada y una devuelta
 -- Los tipos de unidad ya vienen en los catálogos base de cada empresa.
+-- Requiere la migración 20261207000400_rentas.sql aplicada.
 --
 -- Se puede correr varias veces: lo que ya existe (mismo nombre) no se duplica.
--- No crea unidades "En renta": ese estado solo lo debe poner el módulo de Rentas.
+-- Las unidades quedan "En renta" a través de rentas reales (el trigger de la base).
 -- =============================================================================
 
 do $$
@@ -99,6 +102,80 @@ begin
     (v_empresa, v_suc_c, 'Camión-02',    v_camion,    'Hino',       'Serie 300', 2020, 'DEM-303-C', 'DEMO0000000000011', 'Blanco', 132500, 2500.00, 'en_taller',      null,  'Afinación mayor programada.'),
     (v_empresa, v_suc_c, 'Auto-05',      v_auto,      'Nissan',     'Tsuru',     2017, 'DEM-304-C', 'DEMO0000000000012', 'Gris',   198300,    null, 'baja',           null,  'Dada de baja por antigüedad.')
   on conflict (empresa_id, nombre) do nothing;
+
+  -- 6. Rentas ------------------------------------------------------------------
+  -- Enciende el módulo de Rentas (y Clientes) en la empresa.
+  update empresas set modulos_activos = array_append(modulos_activos, 'rentas')
+  where id = v_empresa and not ('rentas' = any(modulos_activos));
+
+  -- Destinos de ejemplo (además de "Local" y "Foráneo", que vienen de base).
+  insert into catalogos (empresa_id, tipo, nombre, orden)
+  select v_empresa, 'destino', d.nombre, d.orden
+  from (values ('Querétaro', 3), ('Guadalajara', 4), ('Monterrey', 5)) as d(nombre, orden)
+  on conflict do nothing;
+
+  -- Clientes ficticios (uno en lista negra).
+  insert into clientes (empresa_id, nombre, telefono, identificacion, bloqueado)
+  select v_empresa, c.nombre, c.tel, c.ident, c.bloq
+  from (values
+    ('Constructora Demo SA de CV', '55 4000 1001', 'DEMO-RFC-001', false),
+    ('Laura Méndez Ruiz',          '55 4000 1002', 'INE-DEMO-002', false),
+    ('Roberto Díaz Campos',        '33 4000 1003', 'INE-DEMO-003', false),
+    ('Cliente Moroso Demo',        '81 4000 1004', 'INE-DEMO-004', true)
+  ) as c(nombre, tel, ident, bloq)
+  where not exists (select 1 from clientes x where x.empresa_id = v_empresa and x.nombre = c.nombre);
+
+  -- Rentas de ejemplo (fechas relativas a hoy). El trigger de rentas cambia solo
+  -- el estado y el kilometraje de las unidades. Si una ya existe, no se repite.
+  declare
+    r record;
+    v_id uuid;
+  begin
+    for r in
+      select * from (values
+        -- unidad,         cliente,                       inicio,              fin,                 estado,      pago
+        ('Auto-02',      'Laura Méndez Ruiz',           current_date - 2,    current_date + 3,    'en_renta',  1500.00),
+        ('Camioneta-02', 'Constructora Demo SA de CV',  current_date - 10,   current_date - 1,    'en_renta',  0.00),
+        ('Auto-04',      'Roberto Díaz Campos',         current_date + 5,    current_date + 8,    'reservada', 500.00),
+        ('Camioneta-04', 'Constructora Demo SA de CV',  current_date - 20,   current_date - 15,   'devuelta',  null)
+      ) as t(unidad, cliente, inicio, fin, estado, pago)
+    loop
+      if exists (
+        select 1 from rentas x join vehiculos v on v.id = x.vehiculo_id
+        where x.empresa_id = v_empresa and v.nombre = r.unidad and x.fecha_inicio = r.inicio
+      ) then
+        continue;
+      end if;
+
+      begin
+        insert into rentas (empresa_id, vehiculo_id, cliente_id, destino_id, estado, fecha_inicio, fecha_fin, tarifa_diaria)
+        select v_empresa, v.id, c.id,
+               (select id from catalogos where empresa_id = v_empresa and tipo = 'destino' order by orden limit 1),
+               case when r.estado = 'reservada' then 'reservada' else 'en_renta' end::estado_renta,
+               r.inicio, r.fin, coalesce(v.tarifa_diaria, 800)
+        from vehiculos v, clientes c
+        where v.empresa_id = v_empresa and v.nombre = r.unidad
+          and c.empresa_id = v_empresa and c.nombre = r.cliente
+        returning id into v_id;
+
+        -- La devuelta se cierra con km de regreso (el trigger actualiza la unidad).
+        if r.estado = 'devuelta' then
+          update rentas set estado = 'devuelta', km_regreso = km_salida + 640 where id = v_id;
+          insert into pagos_renta (empresa_id, renta_id, forma_pago_id, monto, fecha)
+          select v_empresa, v_id, (select id from catalogos where empresa_id = v_empresa and tipo = 'forma_pago' and nombre = 'Transferencia'),
+                 total, r.fin
+          from rentas_resumen where id = v_id;
+        elsif r.pago > 0 then
+          insert into pagos_renta (empresa_id, renta_id, forma_pago_id, monto, fecha)
+          values (v_empresa, v_id, (select id from catalogos where empresa_id = v_empresa and tipo = 'forma_pago' and nombre = 'Efectivo'),
+                  r.pago, r.inicio);
+        end if;
+      exception when others then
+        -- Si la unidad no está disponible (p. ej. ya se rentó a mano), se omite esa renta.
+        raise notice 'Renta de ejemplo omitida (%): %', r.unidad, sqlerrm;
+      end;
+    end loop;
+  end;
 
   raise notice 'Datos de demostración listos.';
 end $$;
