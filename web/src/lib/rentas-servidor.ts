@@ -27,7 +27,8 @@ export async function cargarOpcionesRenta(usuario: UsuarioActual): Promise<Opcio
 
   const [u, c, d, f] = await Promise.all([
     unidades,
-    supabase.from("clientes").select("id, nombre, telefono, bloqueado").order("nombre").limit(1000),
+    supabase.from("clientes_resumen").select("id, nombre, telefono, bloqueado, limite_credito, por_cobrar")
+      .order("nombre").limit(1000),
     catalogo("destino"),
     catalogo("forma_pago"),
   ]);
@@ -40,7 +41,9 @@ export async function cargarOpcionesRenta(usuario: UsuarioActual): Promise<Opcio
       kilometraje_actual: Number(x.kilometraje_actual),
       sucursal: x.sucursal?.nombre ?? null,
     })),
-    clientes: (c.data ?? []) as ClienteOpcion[],
+    clientes: ((c.data ?? []) as unknown as ClienteOpcion[]).map((x) => ({
+      ...x, limite_credito: Number(x.limite_credito), por_cobrar: Number(x.por_cobrar),
+    })),
     destinos: (d.data ?? []) as Opcion[],
     formasPago: (f.data ?? []) as Opcion[],
   };

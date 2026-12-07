@@ -5,6 +5,7 @@ import { useActionState, useMemo, useState, type ReactNode } from "react";
 import { Plus, Search, Trash2, UserPlus, X } from "lucide-react";
 import { formatoFecha, sumarDias } from "@/lib/fechas";
 import { TASA_IVA, calcularImporte, diasDeRenta, type OpcionesRenta } from "@/lib/rentas";
+import { rebasaLimite } from "@/lib/clientes";
 import { formatoKm, formatoPesos } from "@/lib/vehiculos";
 import { registrarRenta, type EstadoFormulario } from "./acciones";
 
@@ -22,26 +23,28 @@ const NOMBRE_ESTADO_UNIDAD: Record<string, string> = {
 
 type Pago = { forma: string; monto: string; referencia: string };
 
-export function FormularioRenta({ opciones, hoy, vehiculoInicial }: {
+export function FormularioRenta({ opciones, hoy, vehiculoInicial, clienteInicial }: {
   opciones: OpcionesRenta;
   /** Hoy en México (AAAA-MM-DD), calculado en el servidor. */
   hoy: string;
   vehiculoInicial?: string;
+  clienteInicial?: string;
 }) {
   const [estado, enviar, enviando] = useActionState(registrarRenta, inicial);
   return (
     <Contenido key={estado.intento} estado={estado} enviar={enviar} enviando={enviando}
-      opciones={opciones} hoy={hoy} vehiculoInicial={vehiculoInicial} />
+      opciones={opciones} hoy={hoy} vehiculoInicial={vehiculoInicial} clienteInicial={clienteInicial} />
   );
 }
 
-function Contenido({ estado, enviar, enviando, opciones, hoy, vehiculoInicial }: {
+function Contenido({ estado, enviar, enviando, opciones, hoy, vehiculoInicial, clienteInicial }: {
   estado: EstadoFormulario;
   enviar: (formData: FormData) => void;
   enviando: boolean;
   opciones: OpcionesRenta;
   hoy: string;
   vehiculoInicial?: string;
+  clienteInicial?: string;
 }) {
   const v = estado.valores;
   const unidadDe = (id: string) => opciones.unidades.find((u) => u.id === id);
@@ -62,6 +65,14 @@ function Contenido({ estado, enviar, enviando, opciones, hoy, vehiculoInicial }:
     }
   });
 
+  // Cliente elegido (se levanta aquí para el aviso de crédito del resumen).
+  const inicialCliente = opciones.clientes.find((c) => c.id === clienteInicial && !c.bloqueado)?.id ?? "";
+  const [clienteId, setClienteId] = useState(v.cliente_id ?? inicialCliente);
+  const [modoCliente, setModoCliente] = useState<"existente" | "nuevo">(
+    v.cliente_modo === "nuevo" || opciones.clientes.length === 0 ? "nuevo" : "existente",
+  );
+  const cliente = modoCliente === "existente" ? opciones.clientes.find((c) => c.id === clienteId) : undefined;
+
   const unidad = unidadDe(vehiculoId);
   const fechasOk = Boolean(inicio && fin && fin >= inicio);
   const dias = fechasOk ? diasDeRenta(inicio, fin) : 0;
@@ -70,6 +81,7 @@ function Contenido({ estado, enviar, enviando, opciones, hoy, vehiculoInicial }:
   const pagado = pagos.reduce((s, p) => s + (Number(p.monto.replace(/,/g, "")) || 0), 0);
   const saldo = Math.round((total - pagado) * 100) / 100;
   const saleHoy = inicio === hoy;
+  const avisoCredito = cliente && rebasaLimite(cliente.limite_credito, cliente.por_cobrar, Math.max(saldo, 0));
 
   const elegirUnidad = (id: string) => {
     setVehiculoId(id);
@@ -132,7 +144,8 @@ function Contenido({ estado, enviar, enviando, opciones, hoy, vehiculoInicial }:
           </Campo>
         </Seccion>
 
-        <SeccionCliente opciones={opciones} estado={estado} />
+        <SeccionCliente opciones={opciones} estado={estado} modo={modoCliente} setModo={setModoCliente}
+          clienteId={clienteId} setClienteId={setClienteId} />
 
         <Seccion titulo="Tarifa">
           <Campo etiqueta="Tarifa por día (MXN, sin IVA) *" error={estado.campos.tarifa_diaria}
@@ -215,6 +228,12 @@ function Contenido({ estado, enviar, enviando, opciones, hoy, vehiculoInicial }:
               color={saldo < 0 ? "text-red-600" : saldo > 0 ? "text-amber-700" : "text-emerald-700"} fuerte />
           </dl>
           {saldo < 0 && <p className="text-xs text-red-600">Los pagos superan el total.</p>}
+          {avisoCredito && cliente && (
+            <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              Con esta renta, {cliente.nombre} deberá {formatoPesos.format(cliente.por_cobrar + Math.max(saldo, 0))} y
+              rebasa su límite de crédito de {formatoPesos.format(cliente.limite_credito)}. Puedes guardar de todos modos.
+            </p>
+          )}
           <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
             {saleHoy
               ? "Sale hoy: la unidad quedará “En renta” al guardar."
@@ -236,12 +255,15 @@ function Contenido({ estado, enviar, enviando, opciones, hoy, vehiculoInicial }:
 }
 
 /** Buscar cliente existente o darlo de alta ahí mismo. */
-function SeccionCliente({ opciones, estado }: { opciones: OpcionesRenta; estado: EstadoFormulario }) {
+function SeccionCliente({ opciones, estado, modo, setModo, clienteId, setClienteId }: {
+  opciones: OpcionesRenta;
+  estado: EstadoFormulario;
+  modo: "existente" | "nuevo";
+  setModo: (m: "existente" | "nuevo") => void;
+  clienteId: string;
+  setClienteId: (id: string) => void;
+}) {
   const v = estado.valores;
-  const [modo, setModo] = useState<"existente" | "nuevo">(
-    v.cliente_modo === "nuevo" || opciones.clientes.length === 0 ? "nuevo" : "existente",
-  );
-  const [clienteId, setClienteId] = useState(v.cliente_id ?? "");
   const [busqueda, setBusqueda] = useState("");
 
   const elegido = opciones.clientes.find((c) => c.id === clienteId);
@@ -292,6 +314,9 @@ function SeccionCliente({ opciones, estado }: { opciones: OpcionesRenta; estado:
               <div>
                 <p className="text-sm font-medium text-slate-900">{elegido.nombre}</p>
                 {elegido.telefono && <p className="text-xs text-slate-500">{elegido.telefono}</p>}
+                {elegido.por_cobrar > 0 && (
+                  <p className="text-xs text-amber-700">Saldo pendiente: {formatoPesos.format(elegido.por_cobrar)}</p>
+                )}
               </div>
               <button type="button" onClick={() => setClienteId("")} title="Cambiar cliente"
                 className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700">

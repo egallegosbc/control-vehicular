@@ -18,6 +18,8 @@ export default async function PaginaNuevaRenta({ searchParams }: PageProps<"/ren
   const [opciones, sp] = await Promise.all([cargarOpcionesRenta(usuario), searchParams]);
   // Se puede llegar con la unidad ya elegida: /rentas/nueva?vehiculo=<id>
   const vehiculo = typeof sp.vehiculo === "string" && UUID.test(sp.vehiculo) ? sp.vehiculo : undefined;
+  // …o con el cliente ya elegido: /rentas/nueva?cliente=<id>
+  const cliente = typeof sp.cliente === "string" && UUID.test(sp.cliente) ? sp.cliente : undefined;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -36,7 +38,7 @@ export default async function PaginaNuevaRenta({ searchParams }: PageProps<"/ren
           <Link href="/vehiculos" className="font-semibold underline">Vehículos</Link>.
         </p>
       ) : (
-        <FormularioRenta opciones={opciones} hoy={hoyMexico()} vehiculoInicial={vehiculo} />
+        <FormularioRenta opciones={opciones} hoy={hoyMexico()} vehiculoInicial={vehiculo} clienteInicial={cliente} />
       )}
     </div>
   );
