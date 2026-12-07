@@ -18,7 +18,44 @@
 --    sola transacción. Corre con los permisos del usuario (RLS aplica).
 -- 5. Destinos base ("Local", "Foráneo") en el catálogo de cada empresa.
 -- 6. La vista rentas_resumen agrega la columna saldo (total − pagado).
+-- 7. Folio por empresa: cada empresa numera sus rentas desde 1 (antes era un
+--    contador compartido por todas las empresas del sistema).
 -- =============================================================================
+
+-- -----------------------------------------------------------------------------
+-- 7. Folio por empresa (va primero: el trigger de rentas lo usa)
+-- -----------------------------------------------------------------------------
+-- Último folio usado por empresa y serie ('rentas'; después: órdenes, gastos…).
+-- Solo lo tocan funciones internas; los usuarios no lo leen ni lo modifican.
+create table if not exists folios (
+  empresa_id uuid not null references empresas(id) on delete cascade,
+  serie text not null,
+  ultimo bigint not null default 0,
+  primary key (empresa_id, serie)
+);
+alter table folios enable row level security;
+revoke all on folios from public, anon, authenticated;
+
+-- Siguiente folio de la serie. El upsert bloquea la fila: dos rentas registradas
+-- al mismo tiempo en la misma empresa nunca reciben el mismo número.
+create or replace function siguiente_folio(p_empresa uuid, p_serie text) returns bigint
+language sql security definer set search_path = public as $$
+  insert into folios (empresa_id, serie, ultimo) values (p_empresa, p_serie, 1)
+  on conflict (empresa_id, serie) do update set ultimo = folios.ultimo + 1
+  returning ultimo
+$$;
+revoke execute on function siguiente_folio(uuid, text) from public, anon, authenticated;
+
+-- El folio deja de ser un contador global; las rentas que ya existan se
+-- renumeran por empresa en orden de registro.
+alter table rentas alter column folio drop identity if exists;
+update rentas r set folio = n.num
+from (select id, row_number() over (partition by empresa_id order by creado_en, folio) as num from rentas) n
+where n.id = r.id;
+insert into folios (empresa_id, serie, ultimo)
+select empresa_id, 'rentas', max(folio) from rentas group by empresa_id
+on conflict (empresa_id, serie) do update set ultimo = excluded.ultimo;
+alter table rentas add constraint rentas_folio_por_empresa unique (empresa_id, folio);
 
 -- -----------------------------------------------------------------------------
 -- 6. Resumen con saldo (mismas columnas de antes + saldo al final)
@@ -43,9 +80,13 @@ declare
   v record;
   c record;
 begin
+  if tg_op = 'INSERT' then
+    new.folio := siguiente_folio(new.empresa_id, 'rentas');
+  end if;
+
   if tg_op = 'UPDATE' then
-    if new.vehiculo_id <> old.vehiculo_id or new.empresa_id <> old.empresa_id then
-      raise exception 'No se puede cambiar la unidad ni la empresa de una renta.';
+    if new.vehiculo_id <> old.vehiculo_id or new.empresa_id <> old.empresa_id or new.folio <> old.folio then
+      raise exception 'No se puede cambiar la unidad, la empresa ni el folio de una renta.';
     end if;
     if old.estado in ('devuelta', 'cancelada') and new.estado <> old.estado then
       raise exception 'La renta ya está cerrada (%); no se puede cambiar su estado.', old.estado;
