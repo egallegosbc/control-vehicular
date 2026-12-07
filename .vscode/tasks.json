@@ -1,0 +1,18 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Web: iniciar en desarrollo",
+      "type": "npm",
+      "script": "dev",
+      "path": "web",
+      "isBackground": true,
+      "problemMatcher": [],
+      "group": { "kind": "build", "isDefault": true }
+    },
+    { "label": "Web: compilar", "type": "npm", "script": "build", "path": "web", "problemMatcher": ["$tsc"] },
+    { "label": "Web: revisar tipos", "type": "npm", "script": "typecheck", "path": "web", "problemMatcher": ["$tsc"] },
+    { "label": "Web: lint", "type": "npm", "script": "lint", "path": "web", "problemMatcher": ["$eslint-stylish"] },
+    { "label": "Base de datos: regenerar permisos", "type": "npm", "script": "permisos:generar", "path": "web", "problemMatcher": [] }
+  ]
+}
