@@ -1,0 +1,15 @@
+{
+  "editor.formatOnSave": true,
+  "editor.defaultFormatter": "esbenp.prettier-vscode",
+  "editor.codeActionsOnSave": {
+    "source.fixAll.eslint": "explicit"
+  },
+  "eslint.workingDirectories": ["web"],
+  "typescript.tsdk": "web/node_modules/typescript/lib",
+  "typescript.enablePromptUseWorkspaceTsdk": true,
+  "tailwindCSS.experimental.configFile": "web/src/app/globals.css",
+  "files.associations": { "*.css": "tailwindcss" },
+  "[sql]": { "editor.defaultFormatter": null, "editor.formatOnSave": false },
+  "cSpell.language": "en,es",
+  "files.exclude": { "**/.next": true, "**/node_modules": true }
+}
