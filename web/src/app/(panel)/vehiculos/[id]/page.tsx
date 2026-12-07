@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Pencil, RotateCcw, Trash2 } from "lucide-react";
+import { KeyRound, Pencil, RotateCcw, Trash2 } from "lucide-react";
+import { EtiquetaRenta } from "@/components/EtiquetaRenta";
+import { formatoFecha } from "@/lib/fechas";
+import type { EstadoRenta } from "@/lib/rentas";
 import { EtiquetaEstado } from "@/components/EtiquetaEstado";
 import { puede, soloPropios, type Modulo } from "@/lib/permisos";
 import { crearClienteServidor } from "@/lib/supabase/server";
@@ -9,7 +12,7 @@ import { exigirModulo, puedeVerModulo } from "@/lib/usuario-actual";
 import { formatoKm, formatoPesos } from "@/lib/vehiculos";
 import { cargarVehiculo } from "@/lib/vehiculos-servidor";
 import { darDeBaja, reactivar } from "../acciones";
-import { BotonConfirmar } from "./BotonConfirmar";
+import { BotonConfirmar } from "@/components/BotonConfirmar";
 
 export const metadata: Metadata = { title: "Detalle de unidad" };
 
@@ -61,6 +64,20 @@ export default async function PaginaVehiculo({ params, searchParams }: PageProps
   const puedeEditar = captura && puede(usuario.rol, "vehiculos", "editar");
   const puedeBaja = captura && puede(usuario.rol, "vehiculos", "borrar");
   const esBaja = vehiculo.estado === "baja";
+
+  // Historial de rentas (solo si se abre esa sección).
+  type FilaRenta = { id: string; folio: number; estado: EstadoRenta; fecha_inicio: string; fecha_fin: string; total: number; cliente: { nombre: string } | null };
+  let rentas: FilaRenta[] = [];
+  if (seccion.clave === "rentas") {
+    const { data } = await supabase
+      .from("rentas_resumen")
+      .select("id, folio, estado, fecha_inicio, fecha_fin, total, cliente:clientes(nombre)")
+      .eq("vehiculo_id", id)
+      .order("fecha_inicio", { ascending: false })
+      .limit(20);
+    rentas = (data ?? []) as unknown as FilaRenta[];
+  }
+  const puedeRentar = puedeVerModulo(usuario, "rentas") && puede(usuario.rol, "rentas", "crear") && !esBaja;
 
   const datos: [string, string][] = [
     ["Tipo", nombres?.tipo?.nombre ?? "—"],
@@ -157,6 +174,48 @@ export default async function PaginaVehiculo({ params, searchParams }: PageProps
             <div className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
               <p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">Notas</p>
               <p className="mt-1 text-sm whitespace-pre-line text-slate-900">{vehiculo.notas}</p>
+            </div>
+          )}
+        </section>
+      ) : seccion.clave === "rentas" ? (
+        <section className="space-y-3">
+          {puedeRentar && (
+            <Link href={`/rentas/nueva?vehiculo=${id}`}
+              className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-700">
+              <KeyRound className="h-4 w-4" aria-hidden />
+              Rentar esta unidad
+            </Link>
+          )}
+          {rentas.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-500">
+              Esta unidad aún no tiene rentas.
+            </p>
+          ) : (
+            <div className="overflow-x-auto rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
+              <table className="min-w-full text-sm">
+                <thead className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                  <tr>
+                    <th className="px-4 py-3">Folio</th>
+                    <th className="px-4 py-3">Cliente</th>
+                    <th className="px-4 py-3">Fechas</th>
+                    <th className="px-4 py-3 text-right">Total</th>
+                    <th className="px-4 py-3">Estado</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {rentas.map((r) => (
+                    <tr key={r.id} className="transition hover:bg-slate-50">
+                      <td className="px-4 py-3">
+                        <Link href={`/rentas/${r.id}`} className="font-medium text-slate-900 hover:text-red-600">#{r.folio}</Link>
+                      </td>
+                      <td className="px-4 py-3">{r.cliente?.nombre ?? "—"}</td>
+                      <td className="px-4 py-3 whitespace-nowrap">{formatoFecha(r.fecha_inicio)} → {formatoFecha(r.fecha_fin)}</td>
+                      <td className="px-4 py-3 text-right tabular-nums">{formatoPesos.format(Number(r.total))}</td>
+                      <td className="px-4 py-3"><EtiquetaRenta estado={r.estado} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
         </section>
