@@ -229,9 +229,14 @@ export async function actualizarVehiculo(
     .from("vehiculos")
     .update(cambios)
     .eq("id", id)
+    // Si el estado cambió mientras se editaba (p. ej. se rentó), no se pisa.
+    .eq("estado", actual.estado)
     .select("id")
     .maybeSingle();
-  if (error || !guardado) return responder(mensajeError(error?.code ?? "42501"));
+  if (error) return responder(mensajeError(error.code));
+  if (!guardado) {
+    return responder("La unidad cambió mientras la editabas (o no tienes permiso). Recarga la página e intenta de nuevo.");
+  }
 
   revalidatePath("/vehiculos");
   revalidatePath(`/vehiculos/${id}`);

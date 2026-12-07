@@ -17,6 +17,7 @@ import {
 export const metadata: Metadata = { title: "Vehículos" };
 
 const POR_PAGINA = 25;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type FilaVehiculo = {
   id: string;
@@ -64,8 +65,9 @@ export default async function PaginaVehiculos({ searchParams }: PageProps<"/vehi
   if (esEstadoVehiculo(filtros.estado)) consulta = consulta.eq("estado", filtros.estado);
   else consulta = consulta.neq("estado", "baja"); // Las bajas se ven solo con su filtro.
 
-  if (filtros.tipo) consulta = consulta.eq("tipo_id", filtros.tipo);
-  if (filtros.sucursal) consulta = consulta.eq("sucursal_id", filtros.sucursal);
+  // Un id mal escrito en la URL se ignora en lugar de romper la consulta.
+  if (UUID.test(filtros.tipo)) consulta = consulta.eq("tipo_id", filtros.tipo);
+  if (UUID.test(filtros.sucursal)) consulta = consulta.eq("sucursal_id", filtros.sucursal);
   if (usuario.sucursalesPermitidas.length) consulta = consulta.in("sucursal_id", usuario.sucursalesPermitidas);
   if (choferesPropios) consulta = consulta.in("chofer_id", choferesPropios);
 
