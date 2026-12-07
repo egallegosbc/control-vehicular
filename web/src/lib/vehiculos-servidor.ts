@@ -41,7 +41,11 @@ export async function choferesDelUsuario(usuario: UsuarioActual): Promise<string
   return (data ?? []).map((c) => c.id as string);
 }
 
-/** ¿El usuario puede ver esta unidad según su sucursal y, si es chofer, su asignación? */
+/**
+ * ¿El usuario puede ver esta unidad según su sucursal y, si es chofer, su asignación?
+ * La base ya lo hace cumplir (migración 20261207000300_alcance_vehiculos); esto es
+ * un respaldo para que la interfaz no muestre nada fuera de alcance.
+ */
 export function vehiculoEnAlcance(
   vehiculo: Pick<Vehiculo, "sucursal_id" | "chofer_id">,
   usuario: UsuarioActual,
