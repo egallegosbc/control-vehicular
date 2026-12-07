@@ -8,6 +8,8 @@ export type UsuarioActual = {
   nombre: string;
   correo: string;
   rol: Rol;
+  /** Si no está vacío, el usuario solo ve estas sucursales. */
+  sucursalesPermitidas: string[];
   empresa: { id: string; nombre: string; modulosActivos: string[] } | null;
 };
 
@@ -19,7 +21,7 @@ export async function obtenerUsuarioActual(): Promise<UsuarioActual> {
 
   const { data: perfil } = await supabase
     .from("perfiles")
-    .select("nombre, rol, activo, empresas(id, nombre, modulos_activos)")
+    .select("nombre, rol, activo, sucursales_permitidas, empresas(id, nombre, modulos_activos)")
     .eq("id", auth.user.id)
     .maybeSingle();
 
@@ -34,6 +36,7 @@ export async function obtenerUsuarioActual(): Promise<UsuarioActual> {
     nombre: perfil.nombre,
     correo: auth.user.email ?? "",
     rol: perfil.rol as Rol,
+    sucursalesPermitidas: (perfil.sucursales_permitidas as string[] | null) ?? [],
     empresa: empresa
       ? { id: empresa.id, nombre: empresa.nombre, modulosActivos: empresa.modulos_activos ?? [] }
       : null,
