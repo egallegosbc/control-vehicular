@@ -11,7 +11,7 @@
 --   · Módulo de Rentas encendido, 3 destinos, 4 clientes (uno en lista negra)
 --   · 4 rentas: una en curso, una atrasada, una reservada y una devuelta
 -- Los tipos de unidad ya vienen en los catálogos base de cada empresa.
--- Requiere la migración 20261207000400_rentas.sql aplicada.
+-- Requiere las migraciones hasta 20261207000500_clientes.sql aplicadas.
 --
 -- Se puede correr varias veces: lo que ya existe (mismo nombre) no se duplica.
 -- Las unidades quedan "En renta" a través de rentas reales (el trigger de la base).
@@ -115,8 +115,9 @@ begin
   on conflict do nothing;
 
   -- Clientes ficticios (uno en lista negra).
-  insert into clientes (empresa_id, nombre, telefono, identificacion, bloqueado)
-  select v_empresa, c.nombre, c.tel, c.ident, c.bloq
+  insert into clientes (empresa_id, nombre, telefono, identificacion, bloqueado, motivo_bloqueo)
+  select v_empresa, c.nombre, c.tel, c.ident, c.bloq,
+         case when c.bloq then 'Dejó dos rentas sin pagar (dato de ejemplo)' end
   from (values
     ('Constructora Demo SA de CV', '55 4000 1001', 'DEMO-RFC-001', false),
     ('Laura Méndez Ruiz',          '55 4000 1002', 'INE-DEMO-002', false),
