@@ -17,7 +17,22 @@
 -- 4. registrar_renta(): alta de cliente nuevo (opcional) + renta + pagos en una
 --    sola transacción. Corre con los permisos del usuario (RLS aplica).
 -- 5. Destinos base ("Local", "Foráneo") en el catálogo de cada empresa.
+-- 6. La vista rentas_resumen agrega la columna saldo (total − pagado).
 -- =============================================================================
+
+-- -----------------------------------------------------------------------------
+-- 6. Resumen con saldo (mismas columnas de antes + saldo al final)
+-- -----------------------------------------------------------------------------
+create or replace view rentas_resumen with (security_invoker = true) as
+select
+  r.*,
+  round(r.subtotal + r.cargos_extra, 2) as importe,
+  round(case when r.aplica_iva then (r.subtotal + r.cargos_extra) * r.tasa_iva / 100 else 0 end, 2) as iva,
+  round((r.subtotal + r.cargos_extra) * (1 + case when r.aplica_iva then r.tasa_iva / 100 else 0 end), 2) as total,
+  coalesce((select sum(p.monto) from pagos_renta p where p.renta_id = r.id), 0) as pagado,
+  round((r.subtotal + r.cargos_extra) * (1 + case when r.aplica_iva then r.tasa_iva / 100 else 0 end), 2)
+    - coalesce((select sum(p.monto) from pagos_renta p where p.renta_id = r.id), 0) as saldo
+from rentas r;
 
 -- -----------------------------------------------------------------------------
 -- 1. Ciclo de vida de la renta
