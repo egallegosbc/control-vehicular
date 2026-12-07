@@ -78,3 +78,9 @@ revoke execute on function mis_sucursales(), en_mi_sucursal(uuid), solo_propios(
   es_mi_chofer(uuid), puede_vehiculo(uuid, uuid, uuid, accion_permiso) from public, anon;
 grant execute on function mis_sucursales(), en_mi_sucursal(uuid), solo_propios(text, accion_permiso),
   es_mi_chofer(uuid), puede_vehiculo(uuid, uuid, uuid, accion_permiso) to authenticated;
+
+-- El chofer solo CONSULTA sus unidades: no las da de alta ni las edita
+-- (nivel "PV" en web/src/lib/permisos.ts). Así la base lo impide aunque
+-- alguien use la API directamente con la sesión de un chofer.
+delete from permisos_rol
+where rol = 'chofer' and modulo = 'vehiculos' and accion <> 'ver';
