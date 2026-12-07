@@ -53,9 +53,10 @@ export type Accion = "ver" | "crear" | "editar" | "borrar" | "aprobar";
 /**
  * Nivel de acceso, igual que en el plan:
  *  T = total · E = crear y editar · C = capturar · V = ver · P = solo lo propio
+ *  PV = solo ver lo propio (chofer en vehículos: consulta sus unidades, no las edita)
  *  A = ver, editar y aprobar/validar (gerente y contador en gastos)
  */
-type Nivel = "T" | "E" | "C" | "V" | "P" | "A" | "-";
+type Nivel = "T" | "E" | "C" | "V" | "P" | "PV" | "A" | "-";
 
 const NIVEL_ACCIONES: Record<Nivel, Accion[]> = {
   T: ["ver", "crear", "editar", "borrar", "aprobar"],
@@ -63,6 +64,7 @@ const NIVEL_ACCIONES: Record<Nivel, Accion[]> = {
   E: ["ver", "crear", "editar"],
   C: ["ver", "crear"],
   P: ["ver", "crear", "editar"],
+  PV: ["ver"],
   V: ["ver"],
   "-": [],
 };
@@ -72,7 +74,7 @@ type RolEmpresa = Exclude<Rol, "super_admin">;
 //                         admin  gerente capturista taller contador chofer auditor
 const MATRIZ: Record<Modulo, Record<RolEmpresa, Nivel>> = {
   usuarios:      fila("T", "V", "-", "-", "-", "-", "V"),
-  vehiculos:     fila("T", "T", "E", "V", "V", "P", "V"),
+  vehiculos:     fila("T", "T", "E", "V", "V", "PV", "V"),
   choferes:      fila("T", "T", "E", "-", "V", "P", "V"),
   documentos:    fila("T", "T", "E", "-", "V", "P", "V"),
   combustible:   fila("T", "T", "E", "-", "V", "C", "V"),
@@ -108,8 +110,12 @@ export function puede(rol: Rol, modulo: Modulo, accion: Accion = "ver"): boolean
   return NIVEL_ACCIONES[MATRIZ[modulo][rol]].includes(accion);
 }
 
+function esPropio(nivel: Nivel): boolean {
+  return nivel === "P" || nivel === "PV";
+}
+
 export function soloPropios(rol: Rol, modulo: Modulo): boolean {
-  return rol !== "super_admin" && MATRIZ[modulo][rol] === "P";
+  return rol !== "super_admin" && esPropio(MATRIZ[modulo][rol]);
 }
 
 export function moduloDisponible(modulo: Modulo, modulosActivos: string[]): boolean {
@@ -123,7 +129,7 @@ export function filasPermisos() {
   for (const modulo of MODULOS) {
     for (const [rol, nivel] of Object.entries(MATRIZ[modulo]) as [RolEmpresa, Nivel][]) {
       for (const accion of NIVEL_ACCIONES[nivel]) {
-        filas.push({ rol, modulo, accion, soloPropios: nivel === "P" });
+        filas.push({ rol, modulo, accion, soloPropios: esPropio(nivel) });
       }
     }
   }
