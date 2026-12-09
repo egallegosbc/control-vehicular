@@ -128,13 +128,13 @@ async function validarReferencias(datos: Datos, empresaId: string, usuario: Usua
       ? supabase.from("sucursales").select("id").eq("id", datos.sucursal_id).eq("empresa_id", empresaId).maybeSingle()
       : null,
     datos.chofer_id
-      ? supabase.from("choferes").select("id").eq("id", datos.chofer_id).eq("empresa_id", empresaId).maybeSingle()
+      ? supabase.from("choferes").select("id").eq("id", datos.chofer_id).eq("empresa_id", empresaId).eq("activo", true).maybeSingle()
       : null,
   ]);
 
   if (tipo && !tipo.data) campos.tipo_id = "Tipo no encontrado.";
   if (sucursal && !sucursal.data) campos.sucursal_id ??= "Sucursal no encontrada.";
-  if (chofer && !chofer.data) campos.chofer_id = "Chofer no encontrado.";
+  if (chofer && !chofer.data) campos.chofer_id = "Chofer no encontrado o dado de baja.";
   return campos;
 }
 

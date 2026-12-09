@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { DIAS_AVISO_LICENCIA } from "@/lib/choferes";
+import { hoyMexico, sumarDias } from "@/lib/fechas";
 import { crearClienteServidor } from "@/lib/supabase/server";
 import { obtenerUsuarioActual, puedeVerModulo } from "@/lib/usuario-actual";
 
@@ -16,8 +18,10 @@ export default async function Tablero() {
 
   const verRentas = puedeVerModulo(usuario, "rentas");
   const verGastos = puedeVerModulo(usuario, "gastos");
+  const verChoferes = puedeVerModulo(usuario, "choferes");
+  const avisoLicencias = sumarDias(hoyMexico(hoy), DIAS_AVISO_LICENCIA);
 
-  const [vehiculos, enTaller, porVencer, rentasActivas, gastosMes] = await Promise.all([
+  const [vehiculos, enTaller, porVencer, rentasActivas, gastosMes, licencias] = await Promise.all([
     supabase.from("vehiculos").select("id", { count: "exact", head: true }).neq("estado", "baja"),
     supabase.from("vehiculos").select("id", { count: "exact", head: true }).eq("estado", "en_taller"),
     supabase.from("documentos").select("id", { count: "exact", head: true }).lte("vence_el", en30dias),
@@ -25,6 +29,11 @@ export default async function Tablero() {
       ? supabase.from("rentas").select("id", { count: "exact", head: true }).eq("estado", "en_renta")
       : null,
     verGastos ? supabase.from("gastos").select("monto").gte("fecha", inicioMes) : null,
+    // Choferes activos con la licencia vencida o por vencer.
+    verChoferes
+      ? supabase.from("choferes").select("id", { count: "exact", head: true })
+          .eq("activo", true).lte("licencia_vence", avisoLicencias)
+      : null,
   ]);
 
   const totalGastos = (gastosMes?.data ?? []).reduce((s, g) => s + Number(g.monto), 0);
@@ -33,6 +42,9 @@ export default async function Tablero() {
     { titulo: "Unidades activas", valor: String(vehiculos.count ?? 0), href: "/vehiculos" },
     { titulo: "En taller", valor: String(enTaller.count ?? 0), href: "/mantenimiento" },
     { titulo: "Documentos por vencer (30 días)", valor: String(porVencer.count ?? 0), href: "/documentos" },
+    ...(verChoferes
+      ? [{ titulo: "Licencias por vencer o vencidas", valor: String(licencias?.count ?? 0), href: "/choferes?licencia=atencion" }]
+      : []),
     ...(verRentas
       ? [{ titulo: "Rentas activas", valor: String(rentasActivas?.count ?? 0), href: "/rentas" }]
       : []),
@@ -47,7 +59,7 @@ export default async function Tablero() {
         <h1 className="text-2xl font-bold">Hola, {usuario.nombre.split(" ")[0]}</h1>
         <p className="text-sm text-slate-500">Resumen general de tu flotilla</p>
       </header>
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {tarjetas.map((t) => (
           <Link
             key={t.titulo}
