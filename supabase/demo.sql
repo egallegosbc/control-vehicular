@@ -6,12 +6,12 @@
 --
 -- Qué crea en la empresa elegida:
 --   · 3 sucursales (Sucursal A, B y C)
---   · 4 choferes
+--   · 5 choferes (uno dado de baja), con licencias vigentes, por vencer y vencidas
 --   · 12 vehículos repartidos en sucursales, tipos y estados
 --   · Módulo de Rentas encendido, 3 destinos, 4 clientes (uno en lista negra)
 --   · 4 rentas: una en curso, una atrasada, una reservada y una devuelta
 -- Los tipos de unidad ya vienen en los catálogos base de cada empresa.
--- Requiere las migraciones hasta 20261207000500_clientes.sql aplicadas.
+-- Requiere las migraciones hasta 20261209000600_choferes.sql aplicadas.
 --
 -- Se puede correr varias veces: lo que ya existe (mismo nombre) no se duplica.
 -- Las unidades quedan "En renta" a través de rentas reales (el trigger de la base).
@@ -26,6 +26,7 @@ declare
   v_suc_a uuid;
   v_suc_b uuid;
   v_suc_c uuid;
+  v_baja uuid;
   v_auto uuid;
   v_camioneta uuid;
   v_camion uuid;
@@ -69,15 +70,35 @@ begin
   select id into v_moto      from catalogos where empresa_id = v_empresa and tipo = 'tipo_unidad' and nombre = 'Motocicleta';
 
   -- 4. Choferes (datos ficticios) ------------------------------------------------
-  insert into choferes (empresa_id, sucursal_id, nombre, telefono, licencia_numero, licencia_tipo, licencia_vence)
-  select v_empresa, c.suc, c.nombre, c.tel, c.lic, c.tipo, c.vence
+  -- Semáforo de licencia: Juan y Carlos vigentes, María por vencer, Ana vencida.
+  insert into choferes (empresa_id, sucursal_id, nombre, telefono, correo, licencia_numero, licencia_tipo,
+    licencia_vence, contacto_emergencia)
+  select v_empresa, c.suc, c.nombre, c.tel, c.correo, c.lic, c.tipo, c.vence, c.emergencia
   from (values
-    (v_suc_a, 'Juan Pérez Ramírez',     '55 1234 5601', 'DEMO-0001', 'Tipo A', current_date + 400),
-    (v_suc_a, 'María López Hernández',  '55 1234 5602', 'DEMO-0002', 'Tipo A', current_date + 20),
-    (v_suc_b, 'Carlos Sánchez Torres',  '33 1234 5603', 'DEMO-0003', 'Tipo B', current_date + 250),
-    (v_suc_c, 'Ana García Morales',     '81 1234 5604', 'DEMO-0004', 'Tipo A', current_date - 10)
-  ) as c(suc, nombre, tel, lic, tipo, vence)
+    (v_suc_a, 'Juan Pérez Ramírez',    '55 1234 5601', 'juan.perez@ejemplo.com',  'DEMO-0001', 'federal_c',             current_date + 400, 'Rosa Ramírez (esposa) · 55 1234 5701'),
+    (v_suc_a, 'María López Hernández', '55 1234 5602', 'maria.lopez@ejemplo.com', 'DEMO-0002', 'estatal_chofer',        current_date + 20,  'Luis López (hermano) · 55 1234 5702'),
+    (v_suc_b, 'Carlos Sánchez Torres', '33 1234 5603', null,                      'DEMO-0003', 'federal_b',             current_date + 250, 'Elena Torres (madre) · 33 1234 5703'),
+    (v_suc_c, 'Ana García Morales',    '81 1234 5604', 'ana.garcia@ejemplo.com',  'DEMO-0004', 'estatal_automovilista', current_date - 10,  null)
+  ) as c(suc, nombre, tel, correo, lic, tipo, vence, emergencia)
   where not exists (select 1 from choferes x where x.empresa_id = v_empresa and x.nombre = c.nombre);
+
+  -- Antes de la migración 0600 el tipo se escribía a mano ("Tipo A"); aquí se pasa a la lista.
+  update choferes x
+  set licencia_tipo = c.tipo,
+      notas = nullif(btrim(regexp_replace(coalesce(x.notas, ''), 'Tipo de licencia anterior: [^\n]*', '', 'g')), '')
+  from (values ('DEMO-0001', 'federal_c'), ('DEMO-0002', 'estatal_chofer'),
+               ('DEMO-0003', 'federal_b'), ('DEMO-0004', 'estatal_automovilista')) as c(lic, tipo)
+  where x.empresa_id = v_empresa and x.licencia_numero = c.lic and x.licencia_tipo is null;
+
+  -- Un chofer dado de baja, para ver el filtro "Bajas" (solo la primera vez).
+  v_baja := null;
+  insert into choferes (empresa_id, sucursal_id, nombre, telefono, licencia_numero, licencia_tipo, licencia_vence)
+  select v_empresa, v_suc_b, 'Pedro Ruiz Ochoa', '33 1234 5605', 'DEMO-0005', 'federal_c', current_date + 90
+  where not exists (select 1 from choferes x where x.empresa_id = v_empresa and x.nombre = 'Pedro Ruiz Ochoa')
+  returning id into v_baja;
+  if v_baja is not null then
+    update choferes set activo = false, notas = 'Dejó la empresa (dato de ejemplo).' where id = v_baja;
+  end if;
 
   select id into v_ch1 from choferes where empresa_id = v_empresa and nombre = 'Juan Pérez Ramírez';
   select id into v_ch2 from choferes where empresa_id = v_empresa and nombre = 'María López Hernández';
