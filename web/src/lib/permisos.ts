@@ -54,9 +54,10 @@ export type Accion = "ver" | "crear" | "editar" | "borrar" | "aprobar";
  * Nivel de acceso, igual que en el plan:
  *  T = total · E = crear y editar · C = capturar · V = ver · P = solo lo propio
  *  PV = solo ver lo propio (chofer en vehículos: consulta sus unidades, no las edita)
+ *  PE = ver y editar lo propio, sin dar de alta (chofer en choferes: su expediente)
  *  A = ver, editar y aprobar/validar (gerente y contador en gastos)
  */
-type Nivel = "T" | "E" | "C" | "V" | "P" | "PV" | "A" | "-";
+type Nivel = "T" | "E" | "C" | "V" | "P" | "PV" | "PE" | "A" | "-";
 
 const NIVEL_ACCIONES: Record<Nivel, Accion[]> = {
   T: ["ver", "crear", "editar", "borrar", "aprobar"],
@@ -65,6 +66,7 @@ const NIVEL_ACCIONES: Record<Nivel, Accion[]> = {
   C: ["ver", "crear"],
   P: ["ver", "crear", "editar"],
   PV: ["ver"],
+  PE: ["ver", "editar"],
   V: ["ver"],
   "-": [],
 };
@@ -75,7 +77,7 @@ type RolEmpresa = Exclude<Rol, "super_admin">;
 const MATRIZ: Record<Modulo, Record<RolEmpresa, Nivel>> = {
   usuarios:      fila("T", "V", "-", "-", "-", "-", "V"),
   vehiculos:     fila("T", "T", "E", "V", "V", "PV", "V"),
-  choferes:      fila("T", "T", "E", "-", "V", "P", "V"),
+  choferes:      fila("T", "T", "E", "-", "V", "PE", "V"),
   documentos:    fila("T", "T", "E", "-", "V", "P", "V"),
   combustible:   fila("T", "T", "E", "-", "V", "C", "V"),
   mantenimiento: fila("T", "T", "C", "E", "V", "C", "V"),
@@ -111,7 +113,7 @@ export function puede(rol: Rol, modulo: Modulo, accion: Accion = "ver"): boolean
 }
 
 function esPropio(nivel: Nivel): boolean {
-  return nivel === "P" || nivel === "PV";
+  return nivel === "P" || nivel === "PV" || nivel === "PE";
 }
 
 export function soloPropios(rol: Rol, modulo: Modulo): boolean {
