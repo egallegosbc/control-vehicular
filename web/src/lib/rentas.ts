@@ -83,7 +83,13 @@ export type UnidadRentable = Opcion & {
   sucursal: string | null;
 };
 
-export type ClienteOpcion = Opcion & { telefono: string | null; bloqueado: boolean };
+export type ClienteOpcion = Opcion & {
+  telefono: string | null;
+  bloqueado: boolean;
+  /** 0 = sin límite definido. */
+  limite_credito: number;
+  por_cobrar: number;
+};
 
 export type OpcionesRenta = {
   unidades: UnidadRentable[];
