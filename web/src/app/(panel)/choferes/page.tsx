@@ -85,7 +85,14 @@ export default async function PaginaChoferes({ searchParams }: PageProps<"/chofe
   consulta = filtros.licencia && filtros.licencia !== "sin_fecha"
     ? consulta.order("licencia_vence").order("nombre")
     : consulta.order("nombre");
-  const { data, count, error } = await consulta.range(desde, desde + POR_PAGINA - 1);
+  // En la vista normal (solo activos), cuántos dados de baja hay, para avisar que existen.
+  const [{ data, count, error }, bajas] = await Promise.all([
+    consulta.range(desde, desde + POR_PAGINA - 1),
+    filtros.estado === ""
+      ? supabase.from("choferes").select("id", { count: "exact", head: true }).eq("activo", false)
+      : null,
+  ]);
+  const totalBajas = bajas?.count ?? 0;
 
   const filas = (data ?? []) as unknown as FilaChofer[];
   const total = count ?? 0;
@@ -228,6 +235,14 @@ export default async function PaginaChoferes({ searchParams }: PageProps<"/chofe
             )}
           </div>
         </div>
+      )}
+
+      {totalBajas > 0 && (
+        <p className="text-sm text-slate-500">
+          {totalBajas === 1 ? "1 chofer dado de baja no aparece en esta lista" : `${totalBajas} choferes dados de baja no aparecen en esta lista`}
+          {" · "}
+          <Link href="/choferes?estado=bajas" className="font-medium text-red-600 hover:text-red-700">Ver</Link>
+        </p>
       )}
     </div>
   );

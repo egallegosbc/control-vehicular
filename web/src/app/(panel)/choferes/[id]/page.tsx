@@ -13,7 +13,8 @@ import { puede, soloPropios } from "@/lib/permisos";
 import { crearClienteServidor } from "@/lib/supabase/server";
 import { exigirModulo, puedeVerModulo } from "@/lib/usuario-actual";
 import { COLOR_ESTADO, NOMBRE_ESTADO, type EstadoVehiculo } from "@/lib/vehiculos";
-import { darDeBajaChofer, reactivarChofer } from "../acciones";
+import { asignarUnidad, darDeBajaChofer, quitarUnidad, reactivarChofer } from "../acciones";
+import { FormularioAsignar, type UnidadDisponible } from "./FormularioAsignar";
 
 export const metadata: Metadata = { title: "Detalle de chofer" };
 
@@ -22,6 +23,9 @@ const AVISOS: Record<string, { texto: string; tipo: "ok" | "error" }> = {
   baja: { texto: "El chofer quedó dado de baja y sus unidades quedaron sin chofer.", tipo: "ok" },
   reactivado: { texto: "El chofer está activo de nuevo. Puedes asignarle unidades desde Vehículos.", tipo: "ok" },
   "sin-permiso": { texto: "Solo gerente o administrador pueden dar de baja o reactivar choferes.", tipo: "error" },
+  asignada: { texto: "Unidad asignada.", tipo: "ok" },
+  quitada: { texto: "La unidad quedó sin chofer.", tipo: "ok" },
+  "sin-permiso-unidad": { texto: "No tienes permiso para cambiar el chofer de las unidades.", tipo: "error" },
   "no-guardado": { texto: "No se pudo guardar el cambio; recarga la página e intenta de nuevo.", tipo: "error" },
 };
 
@@ -66,6 +70,7 @@ export default async function PaginaChofer({ params, searchParams }: PageProps<"
   const puedeEditar = puede(usuario.rol, "choferes", "editar");
   const puedeBaja = puede(usuario.rol, "choferes", "borrar");
   const verUnidades = puedeVerModulo(usuario, "vehiculos");
+  const puedeAsignar = verUnidades && puede(usuario.rol, "vehiculos", "editar") && !soloPropios(usuario.rol, "vehiculos");
 
   // Unidades asignadas (también para decir cuántas se liberan al dar de baja).
   let unidades: FilaUnidad[] = [];
@@ -78,6 +83,23 @@ export default async function PaginaChofer({ params, searchParams }: PageProps<"
       .order("nombre")
       .limit(100);
     unidades = (data ?? []) as unknown as FilaUnidad[];
+  }
+
+  // Unidades que se le pueden asignar (las que no son suyas y no están dadas de baja).
+  let disponibles: UnidadDisponible[] = [];
+  if (puedeAsignar && chofer.activo && pestana.clave === "unidades") {
+    const supabase = await crearClienteServidor();
+    const { data } = await supabase
+      .from("vehiculos")
+      .select("id, nombre, placa, chofer_id, chofer:choferes(nombre)")
+      .neq("estado", "baja")
+      .order("nombre")
+      .limit(500);
+    disponibles = ((data ?? []) as unknown as {
+      id: string; nombre: string; placa: string | null; chofer_id: string | null; chofer: { nombre: string } | null;
+    }[])
+      .filter((u) => u.chofer_id !== id)
+      .map((u) => ({ id: u.id, nombre: u.nombre, placa: u.placa, choferActual: u.chofer?.nombre ?? null }));
   }
 
   const mensajeBaja = unidades.length
@@ -212,43 +234,61 @@ export default async function PaginaChofer({ params, searchParams }: PageProps<"
           </div>
         </section>
       ) : pestana.clave === "unidades" && verUnidades ? (
-        unidades.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-500">
-            {chofer.activo
-              ? "No tiene unidades asignadas. Se asignan desde la ficha de cada unidad en Vehículos (campo “Chofer asignado”)."
-              : "No tiene unidades: al darlo de baja quedaron sin chofer."}
-          </p>
-        ) : (
-          <div className="overflow-x-auto rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
-            <table className="min-w-full text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase">
-                <tr>
-                  <th className="px-4 py-3">Unidad</th>
-                  <th className="px-4 py-3">Tipo</th>
-                  <th className="px-4 py-3">Placa</th>
-                  <th className="px-4 py-3">Estado</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {unidades.map((u) => (
-                  <tr key={u.id} className="transition hover:bg-slate-50">
-                    <td className="px-4 py-3">
-                      <Link href={`/vehiculos/${u.id}`} className="font-medium text-slate-900 hover:text-red-600">{u.nombre}</Link>
-                      <p className="text-xs text-slate-500">{[u.marca, u.modelo, u.anio].filter(Boolean).join(" ") || "—"}</p>
-                    </td>
-                    <td className="px-4 py-3">{u.tipo?.nombre ?? "—"}</td>
-                    <td className="px-4 py-3 font-mono text-xs">{u.placa ?? "—"}</td>
-                    <td className="px-4 py-3">
-                      <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${COLOR_ESTADO[u.estado]}`}>
-                        {NOMBRE_ESTADO[u.estado]}
-                      </span>
-                    </td>
+        <section className="space-y-4">
+          {puedeAsignar && chofer.activo && (disponibles.length > 0
+            ? <FormularioAsignar guardarAction={asignarUnidad.bind(null, id)} unidades={disponibles} chofer={chofer.nombre} />
+            : <p className="text-sm text-slate-500">No hay otras unidades disponibles para asignar.</p>)}
+          {unidades.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-500">
+              {chofer.activo
+                ? puedeAsignar
+                  ? "No tiene unidades asignadas. Elige una arriba en “Asignar unidad”."
+                  : "No tiene unidades asignadas."
+                : "No tiene unidades: al darlo de baja quedaron sin chofer. Para asignarle unidades, primero reactívalo."}
+            </p>
+          ) : (
+            <div className="overflow-x-auto rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
+              <table className="min-w-full text-sm">
+                <thead className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                  <tr>
+                    <th className="px-4 py-3">Unidad</th>
+                    <th className="px-4 py-3">Tipo</th>
+                    <th className="px-4 py-3">Placa</th>
+                    <th className="px-4 py-3">Estado</th>
+                    {puedeAsignar && <th className="px-4 py-3"><span className="sr-only">Acciones</span></th>}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {unidades.map((u) => (
+                    <tr key={u.id} className="transition hover:bg-slate-50">
+                      <td className="px-4 py-3">
+                        <Link href={`/vehiculos/${u.id}`} className="font-medium text-slate-900 hover:text-red-600">{u.nombre}</Link>
+                        <p className="text-xs text-slate-500">{[u.marca, u.modelo, u.anio].filter(Boolean).join(" ") || "—"}</p>
+                      </td>
+                      <td className="px-4 py-3">{u.tipo?.nombre ?? "—"}</td>
+                      <td className="px-4 py-3 font-mono text-xs">{u.placa ?? "—"}</td>
+                      <td className="px-4 py-3">
+                        <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${COLOR_ESTADO[u.estado]}`}>
+                          {NOMBRE_ESTADO[u.estado]}
+                        </span>
+                      </td>
+                      {puedeAsignar && (
+                        <td className="px-4 py-3 text-right">
+                          <form action={quitarUnidad.bind(null, id, u.id)}>
+                            <BotonConfirmar mensaje={`¿Quitar "${u.nombre}" a ${chofer.nombre}? La unidad quedará sin chofer.`}
+                              className="text-sm font-medium text-slate-500 hover:text-red-600">
+                              Quitar
+                            </BotonConfirmar>
+                          </form>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       ) : (
         <section className="space-y-4">
           <dl className="grid gap-x-6 gap-y-4 rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200 sm:grid-cols-2 lg:grid-cols-3">

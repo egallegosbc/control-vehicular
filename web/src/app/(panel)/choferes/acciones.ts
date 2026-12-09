@@ -215,3 +215,63 @@ async function cambiarActivo(id: string, activo: boolean): Promise<void> {
   revalidatePath("/vehiculos");
   redirect(`/choferes/${id}?aviso=${data ? (activo ? "reactivado" : "baja") : "no-guardado"}`);
 }
+
+export type EstadoAsignar = { error: string | null; intento: number };
+
+/** Quien puede asignar unidades: el que puede editar vehículos (la RLS revisa además su sucursal). */
+async function usuarioQueAsigna() {
+  const usuario = await obtenerUsuarioActual();
+  return puedeVerModulo(usuario, "choferes") && puedeVerModulo(usuario, "vehiculos")
+    && puede(usuario.rol, "vehiculos", "editar") && !soloPropios(usuario.rol, "vehiculos")
+    ? usuario : null;
+}
+
+/** Asigna una unidad a este chofer desde su ficha (si tenía otro chofer, se cambia). */
+export async function asignarUnidad(choferId: string, previo: EstadoAsignar, formData: FormData): Promise<EstadoAsignar> {
+  const responder = (error: string): EstadoAsignar => ({ error, intento: previo.intento + 1 });
+  const vehiculoId = String(formData.get("vehiculo_id") ?? "");
+
+  if (!(await usuarioQueAsigna())) return responder("No tienes permiso para asignar unidades.");
+  if (!UUID.test(choferId)) return responder("Chofer no encontrado.");
+  if (!UUID.test(vehiculoId)) return responder("Elige una unidad.");
+
+  const supabase = await crearClienteServidor();
+  const [{ data: chofer }, { data: unidad }] = await Promise.all([
+    supabase.from("choferes").select("activo").eq("id", choferId).maybeSingle(),
+    supabase.from("vehiculos").select("estado").eq("id", vehiculoId).maybeSingle(),
+  ]);
+  if (!chofer) return responder("Chofer no encontrado.");
+  if (!chofer.activo) return responder("El chofer está dado de baja; reactívalo antes de asignarle unidades.");
+  if (!unidad) return responder("Unidad no encontrada (o no pertenece a tus sucursales).");
+  if (unidad.estado === "baja") return responder("Esa unidad está dada de baja.");
+
+  const { data, error } = await supabase
+    .from("vehiculos").update({ chofer_id: choferId }).eq("id", vehiculoId).select("id").maybeSingle();
+  if (error) return responder(mensajeError(error).error);
+  if (!data) return responder("No se pudo asignar (o no tienes permiso sobre esa unidad).");
+
+  revalidatePath("/choferes");
+  revalidatePath(`/choferes/${choferId}`);
+  revalidatePath("/vehiculos");
+  revalidatePath(`/vehiculos/${vehiculoId}`);
+  redirect(`/choferes/${choferId}?seccion=unidades&aviso=asignada`);
+}
+
+/** Deja la unidad sin chofer (solo si sigue asignada a este chofer). */
+export async function quitarUnidad(choferId: string, vehiculoId: string): Promise<void> {
+  if (!UUID.test(choferId)) redirect("/choferes");
+  const volver = `/choferes/${choferId}?seccion=unidades&aviso=`;
+  if (!UUID.test(vehiculoId) || !(await usuarioQueAsigna())) redirect(`${volver}sin-permiso-unidad`);
+
+  const supabase = await crearClienteServidor();
+  const { data } = await supabase
+    .from("vehiculos").update({ chofer_id: null })
+    .eq("id", vehiculoId).eq("chofer_id", choferId)
+    .select("id").maybeSingle();
+
+  revalidatePath("/choferes");
+  revalidatePath(`/choferes/${choferId}`);
+  revalidatePath("/vehiculos");
+  revalidatePath(`/vehiculos/${vehiculoId}`);
+  redirect(`${volver}${data ? "quitada" : "no-guardado"}`);
+}
