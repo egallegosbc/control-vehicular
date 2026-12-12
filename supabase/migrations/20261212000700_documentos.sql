@@ -51,8 +51,9 @@ begin
     end if;
     -- La cadena de renovación y la marca de reemplazo solo las maneja la base
     -- (el trigger documentos_cadena, que corre "dentro" de otro trigger: profundidad > 1).
-    new.renueva_a := old.renueva_a;
+    -- (También cuando se borra el documento anterior: la base pone renueva_a en null.)
     if pg_trigger_depth() <= 1 then
+      new.renueva_a := old.renueva_a;
       new.reemplazado := old.reemplazado;
     end if;
   else
