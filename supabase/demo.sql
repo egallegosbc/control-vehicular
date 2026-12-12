@@ -102,10 +102,12 @@ begin
     update choferes set activo = false, notas = 'Dejó la empresa (dato de ejemplo).' where id = v_baja;
   end if;
 
-  select id into v_ch1 from choferes where empresa_id = v_empresa and nombre = 'Juan Pérez Ramírez';
-  select id into v_ch2 from choferes where empresa_id = v_empresa and nombre = 'María López Hernández';
-  select id into v_ch3 from choferes where empresa_id = v_empresa and nombre = 'Carlos Sánchez Torres';
-  select id into v_ch4 from choferes where empresa_id = v_empresa and nombre = 'Ana García Morales';
+  -- Solo choferes activos: si diste de baja a alguno al probar, su unidad queda sin chofer
+  -- (la base no deja asignar choferes dados de baja).
+  select id into v_ch1 from choferes where empresa_id = v_empresa and nombre = 'Juan Pérez Ramírez' and activo;
+  select id into v_ch2 from choferes where empresa_id = v_empresa and nombre = 'María López Hernández' and activo;
+  select id into v_ch3 from choferes where empresa_id = v_empresa and nombre = 'Carlos Sánchez Torres' and activo;
+  select id into v_ch4 from choferes where empresa_id = v_empresa and nombre = 'Ana García Morales' and activo;
 
   -- 5. Vehículos (placas y VIN ficticios) -----------------------------------------
   insert into vehiculos (
