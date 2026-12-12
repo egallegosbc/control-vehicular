@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Camera, Paperclip } from "lucide-react";
 import { TAMANO_MAXIMO, esTipoArchivo, type DatosSubida, type RespuestaSubida } from "@/lib/archivos";
 import { crearClienteNavegador } from "@/lib/supabase/client";
+import { CamaraWeb } from "./CamaraWeb";
 
 /** Lado mayor de una foto al reducirla (suficiente para leer una póliza o un ticket). */
 const LADO_MAXIMO = 2000;
@@ -51,8 +52,16 @@ export function SubirArchivos({ prepararAction, cancelarAction, terminarAction }
   const selector = useRef<HTMLInputElement>(null);
   const [subiendo, setSubiendo] = useState<string | null>(null);
   const [errores, setErrores] = useState<string[]>([]);
+  const [camaraWeb, setCamaraWeb] = useState(false);
 
-  async function subir(lista: FileList | null) {
+  // En celulares y tablets el navegador abre la cámara del teléfono; en computadoras
+  // se ignora esa instrucción, así que se abre la ventana con la cámara web.
+  function tomarFoto() {
+    if (window.matchMedia("(pointer: coarse)").matches) camara.current?.click();
+    else setCamaraWeb(true);
+  }
+
+  async function subir(lista: FileList | File[] | null) {
     if (!lista?.length) return;
     const archivos = Array.from(lista);
     const fallas: string[] = [];
@@ -107,7 +116,7 @@ export function SubirArchivos({ prepararAction, cancelarAction, terminarAction }
           onChange={(e) => subir(e.target.files)} aria-label="Tomar foto" />
         <input ref={selector} type="file" accept="image/*,application/pdf" multiple className="sr-only" tabIndex={-1}
           onChange={(e) => subir(e.target.files)} aria-label="Adjuntar archivo" />
-        <button type="button" className={claseBoton} disabled={!!subiendo} onClick={() => camara.current?.click()}>
+        <button type="button" className={claseBoton} disabled={!!subiendo} onClick={tomarFoto}>
           <Camera className="h-4 w-4" aria-hidden />
           Tomar foto
         </button>
@@ -117,6 +126,10 @@ export function SubirArchivos({ prepararAction, cancelarAction, terminarAction }
         </button>
         <span className="text-xs text-slate-500" role="status">{subiendo ?? "Fotos o PDF de hasta 10 MB"}</span>
       </div>
+      {camaraWeb && (
+        <CamaraWeb onCerrar={() => setCamaraWeb(false)}
+          onFoto={(archivo) => { setCamaraWeb(false); subir([archivo]); }} />
+      )}
       {errores.length > 0 && (
         <ul role="alert" className="space-y-1 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
           {errores.map((e, i) => <li key={i}>{e}</li>)}
