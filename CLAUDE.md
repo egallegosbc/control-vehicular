@@ -18,21 +18,21 @@ Instrucciones para Claude Code en este repositorio. Responde siempre en **españ
 ## Fase actual: Fase 1 (MVP)
 
 Hecho: esquema, login, menú por rol, tablero, **Vehículos**, **Rentas** (folio por empresa), **Clientes**
-(datos SAT, lista negra, estado de cuenta) y **Choferes** (licencia con semáforo, baja que libera unidades).
+(datos SAT, lista negra, estado de cuenta), **Choferes** (licencia con semáforo, baja que libera unidades),
+**Documentos y seguros** (vencimientos, renovación, archivos con foto o PDF; base reutilizable de archivos
+en `lib/archivos-servidor.ts`) e **Inspecciones** (fotos guiadas por ángulo, revisión Bien/Mal, km,
+salida y regreso de rentas con comparación de fotos).
 
 Siguiente, en este orden (cada punto = una rama y un PR):
 
-1. **Documentos y seguros**: alertas de vencimiento y archivos adjuntos (foto o PDF). Aquí nace la base
-   reutilizable de archivos y fotos (subir desde la cámara del celular) que usan los módulos siguientes.
-2. **Inspección de la unidad con fotos**: fotos guiadas (frente, atrás, lados, tablero con km, llantas),
-   kilometraje y notas de daños; historial por unidad. Se usa también al entregar y recibir una renta.
-3. **Combustible**: gasolinera, litros, monto, km y foto del ticket; **rendimiento km/l por vehículo**.
-4. **Mantenimiento**: qué se hizo, km, taller, costo y **facturas** (PDF, XML del CFDI o foto); planes por
+1. **Exportar (base común)**: Excel (exceljs) y PDF descargable (@react-pdf/renderer) con el crédito de
+   EE Solutions, aplicado a Vehículos, Rentas, Clientes, Choferes, Documentos e Inspecciones. Desde aquí,
+   cada módulo nuevo nace con su botón de exportar.
+2. **Combustible**: gasolinera, litros, monto, km y foto del ticket; **rendimiento km/l por vehículo**.
+3. **Mantenimiento**: qué se hizo, km, taller, costo y **facturas** (PDF, XML del CFDI o foto); planes por
    km o por fecha con aviso.
-5. **Gastos y costos**.
-6. **Exportar en todos los módulos**: Excel (exceljs) y PDF descargable (@react-pdf/renderer) con el
-   crédito de EE Solutions. Cada módulo nuevo debe nacer con su botón de exportar.
-7. **Reportes/KPIs** (los de la app anterior + costo por km, rendimiento y rentabilidad por unidad) ·
+4. **Gastos y costos**.
+5. **Reportes/KPIs** (los de la app anterior + costo por km, rendimiento y rentabilidad por unidad) ·
    **Usuarios** (incluye ligar un chofer a su usuario) · **Configuración** (catálogos y **área de uso**) ·
    **Bitácora** (incluye historial de unidades por chofer).
 

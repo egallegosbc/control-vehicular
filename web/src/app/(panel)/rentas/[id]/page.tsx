@@ -2,14 +2,18 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
-import { Ban } from "lucide-react";
+import { Ban, Camera } from "lucide-react";
 import { BotonConfirmar } from "@/components/BotonConfirmar";
+import { ComparacionFotos } from "@/components/ComparacionFotos";
+import { EtiquetaInspeccion } from "@/components/EtiquetaInspeccion";
 import { EtiquetaRenta } from "@/components/EtiquetaRenta";
 import { formatoFecha, hoyMexico } from "@/lib/fechas";
+import { fechaHora, type InspeccionResumen } from "@/lib/inspecciones";
+import { fotosDeInspeccion, inspeccionesDe, type FotoInspeccion } from "@/lib/inspecciones-servidor";
 import { puede } from "@/lib/permisos";
 import { cargarRenta } from "@/lib/rentas-servidor";
 import { crearClienteServidor } from "@/lib/supabase/server";
-import { exigirModulo } from "@/lib/usuario-actual";
+import { exigirModulo, puedeVerModulo } from "@/lib/usuario-actual";
 import { formatoKm, formatoPesos, type Opcion } from "@/lib/vehiculos";
 import { agregarPago, cancelarRenta, devolverRenta, entregarRenta } from "../acciones";
 import { FormularioDevolucion, FormularioEntrega, FormularioPago } from "./FormulariosRenta";
@@ -21,6 +25,7 @@ const AVISOS: Record<string, { texto: string; tipo: "ok" | "error" }> = {
   entregada: { texto: "Unidad entregada: la renta está en curso.", tipo: "ok" },
   devuelta: { texto: "Devolución registrada. La unidad quedó disponible y se actualizó su kilometraje.", tipo: "ok" },
   cancelada: { texto: "La renta se canceló.", tipo: "ok" },
+  "inspeccion-eliminada": { texto: "La inspección se eliminó junto con sus fotos.", tipo: "ok" },
   "sin-permiso": { texto: "No tienes permiso para hacer este cambio.", tipo: "error" },
   "no-guardado": { texto: "No se pudo guardar: la renta cambió o ya estaba cerrada. Revisa e intenta de nuevo.", tipo: "error" },
 };
@@ -51,6 +56,18 @@ export default async function PaginaRenta({ params, searchParams }: PageProps<"/
     const { data } = await supabase
       .from("catalogos").select("id, nombre").eq("tipo", "forma_pago").eq("activo", true).order("orden");
     formasPago = (data ?? []) as Opcion[];
+  }
+
+  // Inspecciones de salida y regreso (si la empresa usa el módulo y el usuario lo ve).
+  const verInspecciones = puedeVerModulo(usuario, "inspecciones");
+  const inspecciones = verInspecciones ? await inspeccionesDe("renta_id", id) : [];
+  const salida = inspecciones.find((i) => i.momento === "salida");
+  const regreso = inspecciones.find((i) => i.momento === "regreso");
+  const puedeInspeccionar = verInspecciones && puede(usuario.rol, "inspecciones", "crear");
+  let comparar: { salida: FotoInspeccion[]; regreso: FotoInspeccion[] } | null = null;
+  if (salida && regreso) {
+    const [fs, fr] = await Promise.all([fotosDeInspeccion(salida.id), fotosDeInspeccion(regreso.id)]);
+    comparar = { salida: fs, regreso: fr };
   }
 
   const datos: [string, ReactNode][] = [
@@ -130,6 +147,31 @@ export default async function PaginaRenta({ params, searchParams }: PageProps<"/
               <FormularioDevolucion guardarAction={devolverRenta.bind(null, id)} hoy={hoy}
                 kmSalida={renta.km_salida} fechaInicio={renta.fecha_inicio} />
             </Tarjeta>
+          )}
+
+          {verInspecciones && renta.estado !== "cancelada" && (
+            <section className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+              <p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">Inspección de la unidad</p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <CasillaInspeccion titulo="Salida" inspeccion={salida}
+                  crearHref={puedeInspeccionar && abierta ? `/inspecciones/nuevo?renta=${id}&momento=salida` : null}
+                  sinPermiso="Se hace antes o al entregar la unidad." />
+                <CasillaInspeccion titulo="Regreso" inspeccion={regreso}
+                  crearHref={puedeInspeccionar && (renta.estado === "en_renta" || renta.estado === "devuelta")
+                    ? `/inspecciones/nuevo?renta=${id}&momento=regreso` : null}
+                  sinPermiso={renta.estado === "reservada" ? "Se hace cuando la unidad regrese." : "Sin inspección de regreso."} />
+              </div>
+              {comparar && (
+                <details className="mt-4 rounded-lg ring-1 ring-slate-200">
+                  <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-700">
+                    Comparar fotos de salida y regreso
+                  </summary>
+                  <div className="border-t border-slate-200 p-4">
+                    <ComparacionFotos salida={comparar.salida} regreso={comparar.regreso} />
+                  </div>
+                </details>
+              )}
+            </section>
           )}
 
           <section className="rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
@@ -212,6 +254,35 @@ function Linea({ etiqueta, valor, fuerte, color }: { etiqueta: string; valor: st
     <div className="flex items-baseline justify-between gap-3">
       <span className="text-slate-500">{etiqueta}</span>
       <span className={`text-right tabular-nums ${fuerte ? "font-semibold" : ""} ${color ?? "text-slate-900"}`}>{valor}</span>
+    </div>
+  );
+}
+
+function CasillaInspeccion({ titulo, inspeccion, crearHref, sinPermiso }: {
+  titulo: string; inspeccion?: InspeccionResumen; crearHref: string | null; sinPermiso: string;
+}) {
+  return (
+    <div className="rounded-lg p-4 ring-1 ring-slate-200">
+      <p className="text-sm font-semibold text-slate-900">{titulo}</p>
+      {inspeccion ? (
+        <div className="mt-2 space-y-2">
+          <EtiquetaInspeccion inspeccion={inspeccion} />
+          <p className="text-xs text-slate-500">
+            {fechaHora(inspeccion.fecha)} · {formatoKm.format(inspeccion.kilometraje)} km
+          </p>
+          <Link href={`/inspecciones/${inspeccion.id}`} className="inline-block text-sm font-semibold text-red-600 hover:text-red-700">
+            Ver inspección
+          </Link>
+        </div>
+      ) : crearHref ? (
+        <Link href={crearHref}
+          className="mt-2 inline-flex items-center gap-2 rounded-lg bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 transition hover:bg-slate-50">
+          <Camera className="h-4 w-4" aria-hidden />
+          Hacer inspección
+        </Link>
+      ) : (
+        <p className="mt-2 text-xs text-slate-500">{sinPermiso}</p>
+      )}
     </div>
   );
 }

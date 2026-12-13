@@ -14,6 +14,7 @@ export const MENU: ElementoMenu[] = [
   { href: "/vehiculos", etiqueta: "Vehículos", modulo: "vehiculos", icono: "Truck", grupo: "Flotilla" },
   { href: "/choferes", etiqueta: "Choferes", modulo: "choferes", icono: "IdCard", grupo: "Flotilla" },
   { href: "/documentos", etiqueta: "Documentos y seguros", modulo: "documentos", icono: "FileText", grupo: "Flotilla" },
+  { href: "/inspecciones", etiqueta: "Inspecciones", modulo: "inspecciones", icono: "Camera", grupo: "Flotilla" },
   { href: "/combustible", etiqueta: "Combustible", modulo: "combustible", icono: "Fuel", grupo: "Operación" },
   { href: "/mantenimiento", etiqueta: "Mantenimiento", modulo: "mantenimiento", icono: "Wrench", grupo: "Operación" },
   { href: "/gastos", etiqueta: "Gastos y costos", modulo: "gastos", icono: "Receipt", grupo: "Operación" },

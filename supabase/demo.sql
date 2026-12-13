@@ -12,8 +12,9 @@
 --   · 4 rentas: una en curso, una atrasada, una reservada y una devuelta
 --   · Documentos: pólizas (vigente, por vencer, vencida y una renovada), tarjeta de
 --     circulación, verificaciones y la copia de una licencia (sin archivos adjuntos)
+--   · 2 inspecciones (una con pendiente), sin fotos
 -- Los tipos de unidad ya vienen en los catálogos base de cada empresa.
--- Requiere las migraciones hasta 20261212000700_documentos.sql aplicadas.
+-- Requiere las migraciones hasta 20261212000800_inspecciones.sql aplicadas.
 --
 -- Se puede correr varias veces: lo que ya existe (mismo nombre) no se duplica.
 -- Las unidades quedan "En renta" a través de rentas reales (el trigger de la base).
@@ -252,6 +253,18 @@ begin
       select v_empresa, c.id, v_tipo_lic, 'Copia de la licencia', 'DEMO-LIC-001', 'Gobierno del Estado', c.licencia_vence
       from choferes c where c.empresa_id = v_empresa and c.nombre = 'Juan Pérez Ramírez';
     end;
+  end if;
+
+  -- 8. Inspecciones (solo si la empresa aún no tiene) -------------------------------
+  -- Sin fotos (se toman desde la app): aparecen como "Faltan fotos". Una con pendiente.
+  if not exists (select 1 from inspecciones where empresa_id = v_empresa) then
+    insert into inspecciones (empresa_id, vehiculo_id, kilometraje, gasolina, revision, danos)
+    select v_empresa, v.id, v.kilometraje_actual, d.gasolina, d.revision::jsonb, d.danos
+    from (values
+      ('Auto-01',      'tres_cuartos', '{"luces":"bien","llantas":"mal","niveles":"bien","limpieza":"bien","refaccion":"bien","herramienta":"bien"}', 'Llanta trasera derecha baja de presión (dato de ejemplo).'),
+      ('Camioneta-01', 'lleno',        '{"luces":"bien","llantas":"bien","niveles":"bien","limpieza":"bien","refaccion":"bien","herramienta":"bien"}', null)
+    ) as d(unidad, gasolina, revision, danos)
+    join vehiculos v on v.empresa_id = v_empresa and v.nombre = d.unidad;
   end if;
 
   raise notice 'Datos de demostración listos.';
