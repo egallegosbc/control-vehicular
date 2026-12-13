@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { FilePlus, KeyRound, Pencil, Phone, RotateCcw, Trash2 } from "lucide-react";
+import { Camera, FilePlus, KeyRound, Pencil, Phone, RotateCcw, Trash2 } from "lucide-react";
 import { EtiquetaRenta } from "@/components/EtiquetaRenta";
 import { TablaDocumentos } from "@/components/TablaDocumentos";
+import { TablaInspecciones } from "@/components/TablaInspecciones";
+import { inspeccionesDe } from "@/lib/inspecciones-servidor";
 import { esSeguro } from "@/lib/documentos";
 import { documentosDe } from "@/lib/documentos-servidor";
 import { formatoFecha, hoyMexico } from "@/lib/fechas";
@@ -23,6 +25,7 @@ const SECCIONES: { clave: string; titulo: string; modulo: Modulo | null; descrip
   { clave: "datos", titulo: "Datos", modulo: null, descripcion: "" },
   { clave: "rentas", titulo: "Rentas", modulo: "rentas", descripcion: "Historial de rentas de esta unidad" },
   { clave: "documentos", titulo: "Documentos", modulo: "documentos", descripcion: "Pólizas, tarjeta de circulación, verificaciones y permisos" },
+  { clave: "inspecciones", titulo: "Inspecciones", modulo: "inspecciones", descripcion: "Fotos y revisión del estado de la unidad" },
   { clave: "combustible", titulo: "Combustible", modulo: "combustible", descripcion: "Cargas, litros y rendimiento (km/l)" },
   { clave: "mantenimiento", titulo: "Mantenimiento", modulo: "mantenimiento", descripcion: "Servicios, órdenes de taller y próximos mantenimientos" },
   { clave: "gastos", titulo: "Gastos", modulo: "gastos", descripcion: "Gastos asignados a esta unidad y costo por km" },
@@ -34,6 +37,7 @@ const AVISOS: Record<string, { texto: string; tipo: "ok" | "error" }> = {
   "en-renta": { texto: "No se puede dar de baja una unidad que está en renta.", tipo: "error" },
   "sin-permiso": { texto: "No tienes permiso para hacer este cambio.", tipo: "error" },
   "documento-eliminado": { texto: "El documento se eliminó junto con sus archivos.", tipo: "ok" },
+  "inspeccion-eliminada": { texto: "La inspección se eliminó junto con sus fotos.", tipo: "ok" },
   "no-guardado": { texto: "No se pudo guardar el cambio; el estado de la unidad cambió. Revisa e intenta de nuevo.", tipo: "error" },
 };
 
@@ -90,6 +94,9 @@ export default async function PaginaVehiculo({ params, searchParams }: PageProps
     && d.estado_vencimiento !== "vencido" && d.telefono_siniestros);
   const puedeAgregarDocumento = verDocumentos && puede(usuario.rol, "documentos", "crear");
   const hoy = hoyMexico();
+
+  const inspecciones = seccion.clave === "inspecciones" ? await inspeccionesDe("vehiculo_id", id) : [];
+  const puedeInspeccionar = puedeVerModulo(usuario, "inspecciones") && puede(usuario.rol, "inspecciones", "crear") && !esBaja;
 
   const puedeRentar = puedeVerModulo(usuario, "rentas") && puede(usuario.rol, "rentas", "crear") && !esBaja;
 
@@ -218,6 +225,23 @@ export default async function PaginaVehiculo({ params, searchParams }: PageProps
             </p>
           ) : (
             <TablaDocumentos documentos={documentos} hoy={hoy} />
+          )}
+        </section>
+      ) : seccion.clave === "inspecciones" ? (
+        <section className="space-y-3">
+          {puedeInspeccionar && (
+            <Link href={`/inspecciones/nuevo?vehiculo=${id}`}
+              className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-700">
+              <Camera className="h-4 w-4" aria-hidden />
+              Inspeccionar unidad
+            </Link>
+          )}
+          {inspecciones.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-500">
+              Esta unidad aún no tiene inspecciones. Toma fotos de frente, atrás, lados y tablero para dejar registro de su estado.
+            </p>
+          ) : (
+            <TablaInspecciones inspecciones={inspecciones} />
           )}
         </section>
       ) : seccion.clave === "rentas" ? (

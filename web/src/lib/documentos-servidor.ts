@@ -1,5 +1,6 @@
 /** Consultas de documentos y sus archivos (solo servidor). */
 import type { ArchivoVista } from "./archivos";
+import { archivosDe } from "./archivos-servidor";
 import { COLUMNAS_RESUMEN, type DocumentoResumen } from "./documentos";
 import { crearClienteServidor } from "./supabase/server";
 import type { Opcion } from "./vehiculos";
@@ -37,17 +38,7 @@ export async function documentosDe(campo: "vehiculo_id" | "chofer_id", id: strin
 
 /** Archivos de un documento con una URL temporal (1 hora) para verlos. */
 export async function archivosDeDocumento(documentoId: string): Promise<ArchivoVista[]> {
-  const supabase = await crearClienteServidor();
-  const { data } = await supabase
-    .from("archivos")
-    .select("id, ruta, nombre, tipo_mime, tamano, creado_en")
-    .eq("documento_id", documentoId)
-    .order("creado_en");
-  const filas = (data ?? []) as { id: string; ruta: string; nombre: string; tipo_mime: string; tamano: number; creado_en: string }[];
-  if (!filas.length) return [];
-  const { data: firmadas } = await supabase.storage.from("archivos").createSignedUrls(filas.map((f) => f.ruta), 3600);
-  const urls = new Map((firmadas ?? []).map((f) => [f.path, f.error ? null : f.signedUrl]));
-  return filas.map(({ ruta, ...f }) => ({ ...f, url: urls.get(ruta) ?? null }));
+  return archivosDe({ carpeta: "documentos", id: documentoId });
 }
 
 export type OpcionesDocumento = { tipos: Opcion[]; vehiculos: Opcion[]; choferes: Opcion[] };

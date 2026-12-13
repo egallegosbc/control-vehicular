@@ -1,10 +1,10 @@
 import {
-  ChartColumn, FileText, Fuel, History, IdCard, KeyRound, LayoutDashboard,
+  Camera, ChartColumn, FileText, Fuel, History, IdCard, KeyRound, LayoutDashboard,
   Receipt, Settings, ShieldCheck, Truck, Users, Wrench, type LucideIcon,
 } from "lucide-react";
 
 const ICONOS: Record<string, LucideIcon> = {
-  ChartColumn, FileText, Fuel, History, IdCard, KeyRound, LayoutDashboard,
+  Camera, ChartColumn, FileText, Fuel, History, IdCard, KeyRound, LayoutDashboard,
   Receipt, Settings, ShieldCheck, Truck, Users, Wrench,
 };
 

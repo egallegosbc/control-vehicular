@@ -42,10 +42,16 @@ async function reducirFoto(archivo: File): Promise<File> {
  * firmada que da el servidor. Se reutiliza en cualquier módulo: solo cambian
  * las acciones de servidor que recibe.
  */
-export function SubirArchivos({ prepararAction, cancelarAction, terminarAction }: {
+export function SubirArchivos({ prepararAction, cancelarAction, terminarAction, soloFotos, unaSola, compacto }: {
   prepararAction: (datos: DatosSubida) => Promise<RespuestaSubida>;
   cancelarAction: (archivoId: string) => Promise<void>;
   terminarAction: () => Promise<void>;
+  /** Solo imágenes (sin PDF), p. ej. en inspecciones. */
+  soloFotos?: boolean;
+  /** Una sola foto por vez (p. ej. un ángulo de la inspección). */
+  unaSola?: boolean;
+  /** Botones chicos, sin texto de ayuda. */
+  compacto?: boolean;
 }) {
   const router = useRouter();
   const camara = useRef<HTMLInputElement>(null);
@@ -70,8 +76,8 @@ export function SubirArchivos({ prepararAction, cancelarAction, terminarAction }
 
     for (const [i, original] of archivos.entries()) {
       setSubiendo(archivos.length > 1 ? `Subiendo ${i + 1} de ${archivos.length}…` : "Subiendo…");
-      if (!esTipoArchivo(original.type)) {
-        fallas.push(`"${original.name}": solo se aceptan fotos (JPG, PNG, WEBP, HEIC) o PDF.`);
+      if (!esTipoArchivo(original.type) || (soloFotos && original.type === "application/pdf")) {
+        fallas.push(`"${original.name}": solo se aceptan fotos (JPG, PNG, WEBP, HEIC)${soloFotos ? "" : " o PDF"}.`);
         continue;
       }
       const archivo = await reducirFoto(original);
@@ -105,8 +111,8 @@ export function SubirArchivos({ prepararAction, cancelarAction, terminarAction }
     }
   }
 
-  const claseBoton =
-    "inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 transition hover:bg-slate-50 disabled:opacity-60";
+  const claseBoton = `inline-flex items-center gap-2 rounded-lg bg-white font-semibold text-slate-700 ring-1 ring-slate-300 transition hover:bg-slate-50 disabled:opacity-60 ${
+    compacto ? "px-3 py-1.5 text-xs" : "px-4 py-2 text-sm"}`;
 
   return (
     <div className="space-y-2">
@@ -114,7 +120,8 @@ export function SubirArchivos({ prepararAction, cancelarAction, terminarAction }
         {/* En el celular abre la cámara trasera; en la computadora abre el selector de archivos. */}
         <input ref={camara} type="file" accept="image/*" capture="environment" className="sr-only" tabIndex={-1}
           onChange={(e) => subir(e.target.files)} aria-label="Tomar foto" />
-        <input ref={selector} type="file" accept="image/*,application/pdf" multiple className="sr-only" tabIndex={-1}
+        <input ref={selector} type="file" accept={soloFotos ? "image/*" : "image/*,application/pdf"} multiple={!unaSola}
+          className="sr-only" tabIndex={-1}
           onChange={(e) => subir(e.target.files)} aria-label="Adjuntar archivo" />
         <button type="button" className={claseBoton} disabled={!!subiendo} onClick={tomarFoto}>
           <Camera className="h-4 w-4" aria-hidden />
@@ -122,9 +129,11 @@ export function SubirArchivos({ prepararAction, cancelarAction, terminarAction }
         </button>
         <button type="button" className={claseBoton} disabled={!!subiendo} onClick={() => selector.current?.click()}>
           <Paperclip className="h-4 w-4" aria-hidden />
-          Adjuntar foto o PDF
+          {soloFotos ? (compacto ? "Elegir" : "Elegir foto") : "Adjuntar foto o PDF"}
         </button>
-        <span className="text-xs text-slate-500" role="status">{subiendo ?? "Fotos o PDF de hasta 10 MB"}</span>
+        <span className="text-xs text-slate-500" role="status">
+          {subiendo ?? (compacto ? "" : soloFotos ? "Fotos de hasta 10 MB" : "Fotos o PDF de hasta 10 MB")}
+        </span>
       </div>
       {camaraWeb && (
         <CamaraWeb onCerrar={() => setCamaraWeb(false)}

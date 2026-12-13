@@ -1,11 +1,11 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import type { DatosSubida, RespuestaSubida } from "@/lib/archivos";
 import {
-  EXTENSION, TAMANO_MAXIMO, esTipoArchivo, type DatosSubida, type RespuestaSubida,
-} from "@/lib/archivos";
+  cancelarSubidaArchivo, prepararSubidaArchivo, quitarArchivoDe, quitarArchivosDe,
+} from "@/lib/archivos-servidor";
 import { COBERTURAS } from "@/lib/documentos";
 import { esFecha } from "@/lib/fechas";
 import { puede } from "@/lib/permisos";
@@ -187,9 +187,7 @@ export async function eliminarDocumento(id: string): Promise<void> {
   if (!doc) redirect(`/documentos/${id}?aviso=no-guardado`);
 
   // Primero se quitan los archivos de Storage: solo se pueden borrar mientras su registro existe.
-  const { data: archivos } = await supabase.from("archivos").select("ruta").eq("documento_id", id);
-  const rutas = (archivos ?? []).map((a) => a.ruta as string);
-  if (rutas.length) await supabase.storage.from("archivos").remove(rutas);
+  await quitarArchivosDe({ carpeta: "documentos", id });
 
   const { data, error } = await supabase.from("documentos").delete().eq("id", id).select("id").maybeSingle();
   if (error || !data) redirect(`/documentos/${id}?aviso=no-guardado`);
@@ -201,47 +199,18 @@ export async function eliminarDocumento(id: string): Promise<void> {
 }
 
 // -----------------------------------------------------------------------------
-// Archivos: el navegador sube directo a Storage con una URL firmada que da el
-// servidor (así no pasan los 10 MB por el servidor). Orden:
-//   1. prepararSubida: valida, registra la fila en `archivos` y firma la ruta.
-//   2. El navegador sube el archivo.
-//   3. Si la subida falla, cancelarSubida borra la fila.
+// Archivos (la lógica común vive en lib/archivos-servidor.ts)
 // -----------------------------------------------------------------------------
 
 export async function prepararSubida(documentoId: string, datos: DatosSubida): Promise<RespuestaSubida> {
   const usuario = await usuarioQuePuede("editar");
   if (!usuario?.empresa) return { ok: false, error: "No tienes permiso para adjuntar archivos." };
-  if (!UUID.test(documentoId)) return { ok: false, error: "Documento no encontrado." };
-  if (!esTipoArchivo(datos.tipo)) return { ok: false, error: `"${datos.nombre}": solo se aceptan fotos (JPG, PNG, WEBP, HEIC) o PDF.` };
-  if (!Number.isInteger(datos.tamano) || datos.tamano <= 0) return { ok: false, error: `"${datos.nombre}" está vacío.` };
-  if (datos.tamano > TAMANO_MAXIMO) return { ok: false, error: `"${datos.nombre}" pesa más de 10 MB.` };
-
-  const nombre = (datos.nombre || "archivo").replace(/[\\/\u0000-\u001f]/g, "").trim().slice(0, 150) || "archivo";
-  const ruta = `${usuario.empresa.id}/documentos/${documentoId}/${randomUUID()}.${EXTENSION[datos.tipo]}`;
-
-  const supabase = await crearClienteServidor();
-  const { data: fila, error } = await supabase
-    .from("archivos")
-    .insert({ empresa_id: usuario.empresa.id, documento_id: documentoId, ruta, nombre, tipo_mime: datos.tipo, tamano: datos.tamano })
-    .select("id")
-    .single();
-  if (error || !fila) {
-    return { ok: false, error: error?.code === "42501" ? "No tienes permiso para adjuntar archivos a este documento." : "No se pudo preparar la subida." };
-  }
-
-  const { data: firma, error: errorFirma } = await supabase.storage.from("archivos").createSignedUploadUrl(ruta);
-  if (errorFirma || !firma) {
-    await supabase.from("archivos").delete().eq("id", fila.id);
-    return { ok: false, error: "No se pudo preparar la subida. Intenta de nuevo." };
-  }
-  return { ok: true, archivoId: fila.id as string, ruta, token: firma.token };
+  return prepararSubidaArchivo(usuario.empresa.id, { carpeta: "documentos", id: documentoId }, datos);
 }
 
 /** Borra la fila si la subida al almacenamiento falló. */
 export async function cancelarSubida(archivoId: string): Promise<void> {
-  if (!UUID.test(archivoId)) return;
-  const supabase = await crearClienteServidor();
-  await supabase.from("archivos").delete().eq("id", archivoId);
+  await cancelarSubidaArchivo(archivoId);
 }
 
 export async function terminarSubida(documentoId: string): Promise<void> {
@@ -254,16 +223,9 @@ export async function quitarArchivo(documentoId: string, archivoId: string): Pro
   if (!UUID.test(documentoId) || !UUID.test(archivoId)) redirect("/documentos");
   if (!(await usuarioQuePuede("editar"))) redirect(`${volver}sin-permiso`);
 
-  const supabase = await crearClienteServidor();
-  const { data: archivo } = await supabase
-    .from("archivos").select("ruta").eq("id", archivoId).eq("documento_id", documentoId).maybeSingle();
-  // Primero Storage (solo se puede borrar mientras el registro existe), luego el registro.
-  if (archivo?.ruta) await supabase.storage.from("archivos").remove([archivo.ruta as string]);
-  const { data } = archivo
-    ? await supabase.from("archivos").delete().eq("id", archivoId).select("id").maybeSingle()
-    : { data: null };
+  const quitado = await quitarArchivoDe({ carpeta: "documentos", id: documentoId }, archivoId);
 
   revalidatePath("/documentos");
   revalidatePath(`/documentos/${documentoId}`);
-  redirect(`${volver}${data ? "archivo-quitado" : "no-guardado"}`);
+  redirect(`${volver}${quitado ? "archivo-quitado" : "no-guardado"}`);
 }
