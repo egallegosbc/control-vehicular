@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { NOMBRE_MOMENTO, fechaHora } from "@/lib/inspecciones";
-import { cargarInspeccion } from "@/lib/inspecciones-servidor";
+import { cargarInspeccion, kmMinimoRegreso } from "@/lib/inspecciones-servidor";
 import { puede } from "@/lib/permisos";
 import { exigirModulo } from "@/lib/usuario-actual";
 import { actualizarInspeccion } from "../../acciones";
@@ -17,6 +17,7 @@ export default async function PaginaEditarInspeccion({ params }: PageProps<"/ins
 
   const inspeccion = await cargarInspeccion(id);
   if (!inspeccion) notFound();
+  const kmMinimo = inspeccion.momento === "regreso" && inspeccion.renta_id ? await kmMinimoRegreso(inspeccion.renta_id) : null;
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -30,7 +31,7 @@ export default async function PaginaEditarInspeccion({ params }: PageProps<"/ins
       <FormularioInspeccion guardarAction={actualizarInspeccion.bind(null, id)}
         unidadFija={{ id: inspeccion.vehiculo_id, nombre: inspeccion.vehiculo?.nombre ?? "—", kilometraje_actual: Number(inspeccion.vehiculo?.kilometraje_actual ?? inspeccion.kilometraje) }}
         momento={inspeccion.momento} rentaId={inspeccion.renta_id ?? undefined}
-        inspeccion={inspeccion} textoGuardar="Guardar cambios" cancelarHref={`/inspecciones/${id}`} />
+        inspeccion={inspeccion} kmMinimo={kmMinimo} textoGuardar="Guardar cambios" cancelarHref={`/inspecciones/${id}`} />
     </div>
   );
 }

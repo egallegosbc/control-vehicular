@@ -31,6 +31,8 @@ type Props = {
   momento?: Momento;
   rentaId?: string;
   inspeccion?: ValoresInspeccion;
+  /** Regreso de renta: el km no puede ser menor que el de salida. */
+  kmMinimo?: number | null;
   textoGuardar: string;
   cancelarHref: string;
 };
@@ -41,7 +43,7 @@ export function FormularioInspeccion(props: Props) {
 }
 
 function Contenido({
-  estado, enviar, enviando, unidades = [], unidadFija, momento = "general", rentaId, inspeccion, textoGuardar, cancelarHref,
+  estado, enviar, enviando, unidades = [], unidadFija, momento = "general", rentaId, inspeccion, kmMinimo, textoGuardar, cancelarHref,
 }: Props & { estado: EstadoFormulario; enviar: (formData: FormData) => void; enviando: boolean }) {
   // Lo último que escribió el usuario; si no, lo guardado.
   const v = (campo: string, guardado: unknown): string =>
@@ -77,7 +79,9 @@ function Contenido({
           </Campo>
         )}
         <Campo etiqueta="Kilometraje del tablero *" error={estado.campos.kilometraje}
-          ayuda={unidad ? `Último registrado: ${formatoKm.format(unidad.kilometraje_actual)} km. Si es mayor, se actualiza en la unidad.` : undefined}>
+          ayuda={kmMinimo != null
+            ? `Debe ser al menos ${formatoKm.format(kmMinimo)} km (el de salida).`
+            : unidad ? `Último registrado: ${formatoKm.format(unidad.kilometraje_actual)} km. Si es mayor, se actualiza en la unidad.` : undefined}>
           <input name="kilometraje" inputMode="decimal" defaultValue={v("kilometraje", inspeccion?.kilometraje)}
             aria-invalid={!!estado.campos.kilometraje} className={claseCampo} placeholder="Ej. 45200" />
         </Campo>

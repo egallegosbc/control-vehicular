@@ -40,3 +40,15 @@ export type FotoInspeccion = ArchivoVista & { angulo: string | null };
 export async function fotosDeInspeccion(id: string): Promise<FotoInspeccion[]> {
   return archivosDe({ carpeta: "inspecciones", id });
 }
+
+/** Km mínimo del regreso de una renta: el mayor entre el km de salida de la renta y su inspección de salida. */
+export async function kmMinimoRegreso(rentaId: string): Promise<number | null> {
+  if (!ES_UUID.test(rentaId)) return null;
+  const supabase = await crearClienteServidor();
+  const [{ data: renta }, { data: salida }] = await Promise.all([
+    supabase.from("rentas").select("km_salida").eq("id", rentaId).maybeSingle(),
+    supabase.from("inspecciones").select("kilometraje").eq("renta_id", rentaId).eq("momento", "salida").maybeSingle(),
+  ]);
+  const valores = [renta?.km_salida, salida?.kilometraje].filter((v) => v !== null && v !== undefined).map(Number);
+  return valores.length ? Math.max(...valores) : null;
+}

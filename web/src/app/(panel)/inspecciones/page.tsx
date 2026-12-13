@@ -14,6 +14,7 @@ export const metadata: Metadata = { title: "Inspecciones" };
 const POR_PAGINA = 25;
 
 const ESTADOS: [string, string][] = [
+  ["atencion", "Con pendientes o faltan fotos"],
   ["pendientes", "Con pendientes"],
   ["faltan_fotos", "Faltan fotos"],
   ["sin_novedad", "Sin novedad"],
@@ -37,12 +38,17 @@ export default async function PaginaInspecciones({ searchParams }: PageProps<"/i
     unidad: unidades.some((u) => u.id === param(sp.unidad)) ? param(sp.unidad) : "",
     estado: ESTADOS.some(([v]) => v === param(sp.estado)) ? param(sp.estado) : "",
     momento: MOMENTOS.some(([v]) => v === param(sp.momento)) ? param(sp.momento) : "",
+    ultima: param(sp.ultima) === "si" ? "si" : "",
   };
   const pagina = Math.max(1, Number.parseInt(param(sp.pagina), 10) || 1);
 
-  let consulta = supabase.from("inspecciones_resumen").select(COLUMNAS_INSPECCION, { count: "exact" });
+  // "Solo la última de cada unidad": cómo está hoy cada unidad activa.
+  let consulta = supabase
+    .from(filtros.ultima ? "inspecciones_ultimas" : "inspecciones_resumen")
+    .select(COLUMNAS_INSPECCION, { count: "exact" });
   if (filtros.unidad) consulta = consulta.eq("vehiculo_id", filtros.unidad);
   if (filtros.momento) consulta = consulta.eq("momento", filtros.momento);
+  if (filtros.estado === "atencion") consulta = consulta.or(`con_pendientes.eq.true,obligatorias.lt.${OBLIGATORIAS}`);
   if (filtros.estado === "pendientes") consulta = consulta.eq("con_pendientes", true);
   if (filtros.estado === "faltan_fotos") consulta = consulta.lt("obligatorias", OBLIGATORIAS);
   if (filtros.estado === "sin_novedad") consulta = consulta.eq("con_pendientes", false).gte("obligatorias", OBLIGATORIAS);
@@ -106,6 +112,11 @@ export default async function PaginaInspecciones({ searchParams }: PageProps<"/i
             <option value="">Todos</option>
             {MOMENTOS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
           </select>
+        </label>
+        <label className="flex items-center gap-2 pb-2 text-sm text-slate-700">
+          <input type="checkbox" name="ultima" value="si" defaultChecked={!!filtros.ultima}
+            className="h-4 w-4 rounded border-slate-300 accent-red-600" />
+          Solo la última de cada unidad
         </label>
         <button type="submit"
           className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-700">

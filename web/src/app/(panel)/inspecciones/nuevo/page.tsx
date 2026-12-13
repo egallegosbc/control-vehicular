@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { NOMBRE_MOMENTO } from "@/lib/inspecciones";
+import { kmMinimoRegreso } from "@/lib/inspecciones-servidor";
 import { puede } from "@/lib/permisos";
 import { crearClienteServidor } from "@/lib/supabase/server";
 import { exigirModulo, puedeVerModulo } from "@/lib/usuario-actual";
@@ -35,6 +36,7 @@ export default async function PaginaNuevaInspeccion({ searchParams }: PageProps<
     const r = renta as unknown as { id: string; folio: number; estado: string; vehiculo: UnidadOpcion | null } | null;
     if (!r?.vehiculo) redirect("/rentas");
     const unidad = { ...r.vehiculo, kilometraje_actual: Number(r.vehiculo.kilometraje_actual) };
+    const kmMinimo = momento === "regreso" ? await kmMinimoRegreso(rentaId) : null;
     return (
       <div className="mx-auto max-w-3xl space-y-6">
         <header>
@@ -47,7 +49,7 @@ export default async function PaginaNuevaInspeccion({ searchParams }: PageProps<
           </p>
         </header>
         <FormularioInspeccion guardarAction={crearInspeccion} unidadFija={unidad} momento={momento} rentaId={rentaId}
-          inspeccion={{ kilometraje: unidad.kilometraje_actual }} textoGuardar="Guardar y tomar fotos"
+          inspeccion={{ kilometraje: unidad.kilometraje_actual }} kmMinimo={kmMinimo} textoGuardar="Guardar y tomar fotos"
           cancelarHref={`/rentas/${rentaId}`} />
       </div>
     );

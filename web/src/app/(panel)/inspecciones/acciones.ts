@@ -63,6 +63,11 @@ function validarRevision(valores: Record<string, string>) {
   };
 }
 
+/** Errores de km de la base (regreso menor que salida) se muestran en el campo. */
+function camposDeError(error: { code?: string; message?: string } | null): Record<string, string> {
+  return error?.code === "P0001" && error.message?.startsWith("El km de") ? { kilometraje: error.message } : {};
+}
+
 function mensajeError(error: { code?: string; message?: string } | null): string {
   if (error?.code === "42501") return "No tienes permiso para inspeccionar esta unidad.";
   if (error?.code === "23505") return "Esa renta ya tiene su inspección de este momento. Ábrela desde la renta.";
@@ -102,7 +107,10 @@ export async function crearInspeccion(previo: EstadoFormulario, formData: FormDa
     })
     .select("id")
     .single();
-  if (error || !data) return responder(mensajeError(error));
+  if (error || !data) {
+    const campos = camposDeError(error);
+    return Object.keys(campos).length ? responder("Revisa los campos marcados.", campos) : responder(mensajeError(error));
+  }
 
   revalidatePath("/inspecciones");
   revalidatePath(`/vehiculos/${vehiculo}`);
@@ -127,7 +135,10 @@ export async function actualizarInspeccion(id: string, previo: EstadoFormulario,
   // La unidad, la renta y el momento no cambian (lo protege también la base).
   const supabase = await crearClienteServidor();
   const { data, error } = await supabase.from("inspecciones").update(datos).eq("id", id).select("id").maybeSingle();
-  if (error) return responder(mensajeError(error));
+  if (error) {
+    const campos = camposDeError(error);
+    return Object.keys(campos).length ? responder("Revisa los campos marcados.", campos) : responder(mensajeError(error));
+  }
   if (!data) return responder("Inspección no encontrada (o no tienes permiso).");
 
   revalidatePath("/inspecciones");

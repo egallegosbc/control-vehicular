@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { DIAS_AVISO_LICENCIA } from "@/lib/choferes";
 import { hoyMexico, sumarDias } from "@/lib/fechas";
+import { OBLIGATORIAS } from "@/lib/inspecciones";
 import { crearClienteServidor } from "@/lib/supabase/server";
 import { obtenerUsuarioActual, puedeVerModulo } from "@/lib/usuario-actual";
 
@@ -18,9 +19,10 @@ export default async function Tablero() {
   const verRentas = puedeVerModulo(usuario, "rentas");
   const verGastos = puedeVerModulo(usuario, "gastos");
   const verChoferes = puedeVerModulo(usuario, "choferes");
+  const verInspecciones = puedeVerModulo(usuario, "inspecciones");
   const avisoLicencias = sumarDias(hoyMexico(hoy), DIAS_AVISO_LICENCIA);
 
-  const [vehiculos, enTaller, porVencer, rentasActivas, gastosMes, licencias] = await Promise.all([
+  const [vehiculos, enTaller, porVencer, rentasActivas, gastosMes, licencias, conPendientes] = await Promise.all([
     supabase.from("vehiculos").select("id", { count: "exact", head: true }).neq("estado", "baja"),
     supabase.from("vehiculos").select("id", { count: "exact", head: true }).eq("estado", "en_taller"),
     // Documentos vigentes (sin renovar) que ya vencieron o están dentro de sus días de aviso.
@@ -37,6 +39,11 @@ export default async function Tablero() {
       ? supabase.from("choferes").select("id", { count: "exact", head: true })
           .eq("activo", true).lte("licencia_vence", avisoLicencias)
       : null,
+    // Unidades cuya última inspección tiene algo en Mal, daños anotados o le faltan fotos.
+    verInspecciones
+      ? supabase.from("inspecciones_ultimas").select("id", { count: "exact", head: true })
+          .or(`con_pendientes.eq.true,obligatorias.lt.${OBLIGATORIAS}`)
+      : null,
   ]);
 
   const totalGastos = (gastosMes?.data ?? []).reduce((s, g) => s + Number(g.monto), 0);
@@ -49,6 +56,9 @@ export default async function Tablero() {
       : []),
     ...(verChoferes
       ? [{ titulo: "Licencias por vencer o vencidas", valor: String(licencias?.count ?? 0), href: "/choferes?licencia=atencion" }]
+      : []),
+    ...(verInspecciones
+      ? [{ titulo: "Unidades con pendientes de inspección", valor: String(conPendientes?.count ?? 0), href: "/inspecciones?ultima=si&estado=atencion" }]
       : []),
     ...(verRentas
       ? [{ titulo: "Rentas activas", valor: String(rentasActivas?.count ?? 0), href: "/rentas" }]
