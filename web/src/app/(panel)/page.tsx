@@ -13,7 +13,6 @@ export default async function Tablero() {
   const usuario = await obtenerUsuarioActual();
   const supabase = await crearClienteServidor();
   const hoy = new Date();
-  const en30dias = new Date(hoy.getTime() + 30 * 864e5).toISOString().slice(0, 10);
   const inicioMes = new Date(hoy.getFullYear(), hoy.getMonth(), 1).toISOString().slice(0, 10);
 
   const verRentas = puedeVerModulo(usuario, "rentas");
@@ -24,7 +23,11 @@ export default async function Tablero() {
   const [vehiculos, enTaller, porVencer, rentasActivas, gastosMes, licencias] = await Promise.all([
     supabase.from("vehiculos").select("id", { count: "exact", head: true }).neq("estado", "baja"),
     supabase.from("vehiculos").select("id", { count: "exact", head: true }).eq("estado", "en_taller"),
-    supabase.from("documentos").select("id", { count: "exact", head: true }).lte("vence_el", en30dias),
+    // Documentos vigentes (sin renovar) que ya vencieron o están dentro de sus días de aviso.
+    puedeVerModulo(usuario, "documentos")
+      ? supabase.from("documentos_resumen").select("id", { count: "exact", head: true })
+          .eq("reemplazado", false).in("estado_vencimiento", ["por_vencer", "vencido"])
+      : null,
     verRentas
       ? supabase.from("rentas").select("id", { count: "exact", head: true }).eq("estado", "en_renta")
       : null,
@@ -41,7 +44,9 @@ export default async function Tablero() {
   const tarjetas = [
     { titulo: "Unidades activas", valor: String(vehiculos.count ?? 0), href: "/vehiculos" },
     { titulo: "En taller", valor: String(enTaller.count ?? 0), href: "/mantenimiento" },
-    { titulo: "Documentos por vencer (30 días)", valor: String(porVencer.count ?? 0), href: "/documentos" },
+    ...(porVencer
+      ? [{ titulo: "Documentos por vencer o vencidos", valor: String(porVencer.count ?? 0), href: "/documentos?estado=atencion" }]
+      : []),
     ...(verChoferes
       ? [{ titulo: "Licencias por vencer o vencidas", valor: String(licencias?.count ?? 0), href: "/choferes?licencia=atencion" }]
       : []),

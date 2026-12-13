@@ -10,8 +10,10 @@
 --   · 12 vehículos repartidos en sucursales, tipos y estados
 --   · Módulo de Rentas encendido, 3 destinos, 4 clientes (uno en lista negra)
 --   · 4 rentas: una en curso, una atrasada, una reservada y una devuelta
+--   · Documentos: pólizas (vigente, por vencer, vencida y una renovada), tarjeta de
+--     circulación, verificaciones y la copia de una licencia (sin archivos adjuntos)
 -- Los tipos de unidad ya vienen en los catálogos base de cada empresa.
--- Requiere las migraciones hasta 20261209000600_choferes.sql aplicadas.
+-- Requiere las migraciones hasta 20261212000700_documentos.sql aplicadas.
 --
 -- Se puede correr varias veces: lo que ya existe (mismo nombre) no se duplica.
 -- Las unidades quedan "En renta" a través de rentas reales (el trigger de la base).
@@ -100,10 +102,12 @@ begin
     update choferes set activo = false, notas = 'Dejó la empresa (dato de ejemplo).' where id = v_baja;
   end if;
 
-  select id into v_ch1 from choferes where empresa_id = v_empresa and nombre = 'Juan Pérez Ramírez';
-  select id into v_ch2 from choferes where empresa_id = v_empresa and nombre = 'María López Hernández';
-  select id into v_ch3 from choferes where empresa_id = v_empresa and nombre = 'Carlos Sánchez Torres';
-  select id into v_ch4 from choferes where empresa_id = v_empresa and nombre = 'Ana García Morales';
+  -- Solo choferes activos: si diste de baja a alguno al probar, su unidad queda sin chofer
+  -- (la base no deja asignar choferes dados de baja).
+  select id into v_ch1 from choferes where empresa_id = v_empresa and nombre = 'Juan Pérez Ramírez' and activo;
+  select id into v_ch2 from choferes where empresa_id = v_empresa and nombre = 'María López Hernández' and activo;
+  select id into v_ch3 from choferes where empresa_id = v_empresa and nombre = 'Carlos Sánchez Torres' and activo;
+  select id into v_ch4 from choferes where empresa_id = v_empresa and nombre = 'Ana García Morales' and activo;
 
   -- 5. Vehículos (placas y VIN ficticios) -----------------------------------------
   insert into vehiculos (
@@ -198,6 +202,57 @@ begin
       end;
     end loop;
   end;
+
+  -- 7. Documentos y seguros (solo si la empresa aún no tiene documentos de ejemplo) ----
+  -- Pólizas vigente, por vencer y vencida; una póliza renovada (con su historial);
+  -- tarjeta de circulación, verificación y la copia de la licencia de un chofer.
+  if not exists (select 1 from documentos where empresa_id = v_empresa and numero like 'DEMO-%') then
+    declare
+      v_tipo_poliza uuid := (select id from catalogos where empresa_id = v_empresa and tipo = 'tipo_documento' and nombre = 'Póliza de seguro');
+      v_tipo_tarjeta uuid := (select id from catalogos where empresa_id = v_empresa and tipo = 'tipo_documento' and nombre = 'Tarjeta de circulación');
+      v_tipo_verif uuid := (select id from catalogos where empresa_id = v_empresa and tipo = 'tipo_documento' and nombre = 'Verificación vehicular');
+      v_tipo_lic uuid := (select id from catalogos where empresa_id = v_empresa and tipo = 'tipo_documento' and nombre = 'Licencia de conducir');
+      v_anterior uuid;
+    begin
+      insert into documentos (empresa_id, vehiculo_id, tipo_id, descripcion, numero, proveedor, costo,
+        vigente_desde, vence_el, dias_aviso, cobertura, deducible, telefono_siniestros)
+      select v_empresa, v.id, v_tipo_poliza, 'Seguro anual', d.numero, d.aseguradora, d.costo,
+             d.vence - 365, d.vence, 30, d.cobertura, d.deducible, d.telefono
+      from (values
+        ('Auto-01',      'DEMO-POL-001', 'Aseguradora Ejemplo',  9800.00, current_date + 200, 'amplia',   '5% daños materiales, 10% robo total', '800 000 0001'),
+        ('Camioneta-01', 'DEMO-POL-002', 'Aseguradora Ejemplo', 14500.00, current_date + 18,  'amplia',   '5% daños materiales, 10% robo total', '800 000 0001'),
+        ('Auto-03',      'DEMO-POL-003', 'Seguros Muestra',      7200.00, current_date - 5,   'limitada', '10% robo total',                     '800 000 0002'),
+        ('Camioneta-02', 'DEMO-POL-004', 'Seguros Muestra',      4100.00, current_date + 300, 'rc',       null,                                 '800 000 0002')
+      ) as d(unidad, numero, aseguradora, costo, vence, cobertura, deducible, telefono)
+      join vehiculos v on v.empresa_id = v_empresa and v.nombre = d.unidad;
+
+      -- Auto-02: póliza del año pasado y su renovación (queda el historial con el costo de cada año).
+      insert into documentos (empresa_id, vehiculo_id, tipo_id, descripcion, numero, proveedor, costo,
+        vigente_desde, vence_el, cobertura, deducible, telefono_siniestros)
+      select v_empresa, v.id, v_tipo_poliza, 'Seguro anual', 'DEMO-POL-005', 'Aseguradora Ejemplo', 8900.00,
+             current_date - 400, current_date - 35, 'amplia', '5% daños materiales, 10% robo total', '800 000 0001'
+      from vehiculos v where v.empresa_id = v_empresa and v.nombre = 'Auto-02'
+      returning id into v_anterior;
+      insert into documentos (empresa_id, vehiculo_id, tipo_id, descripcion, numero, proveedor, costo,
+        vigente_desde, vence_el, cobertura, deducible, telefono_siniestros, renueva_a)
+      select v_empresa, vehiculo_id, tipo_id, descripcion, 'DEMO-POL-006', proveedor, 9450.00,
+             current_date - 35, current_date + 330, cobertura, deducible, telefono_siniestros, id
+      from documentos where id = v_anterior;
+
+      insert into documentos (empresa_id, vehiculo_id, tipo_id, descripcion, numero, proveedor, vigente_desde, vence_el, dias_aviso)
+      select v_empresa, v.id, d.tipo, d.descripcion, d.numero, d.proveedor, d.desde, d.vence, d.aviso
+      from (values
+        ('Auto-01',      v_tipo_tarjeta, 'Tarjeta de circulación', 'DEMO-TC-001',  'Secretaría de Movilidad', current_date - 300, current_date + 800, 60),
+        ('Auto-01',      v_tipo_verif,   'Verificación 2.º semestre', 'DEMO-VER-001', 'Verificentro Ejemplo', current_date - 170, current_date + 10, 15),
+        ('Camioneta-01', v_tipo_verif,   'Verificación 2.º semestre', 'DEMO-VER-002', 'Verificentro Ejemplo', current_date - 100, current_date + 80, 15)
+      ) as d(unidad, tipo, descripcion, numero, proveedor, desde, vence, aviso)
+      join vehiculos v on v.empresa_id = v_empresa and v.nombre = d.unidad;
+
+      insert into documentos (empresa_id, chofer_id, tipo_id, descripcion, numero, proveedor, vence_el)
+      select v_empresa, c.id, v_tipo_lic, 'Copia de la licencia', 'DEMO-LIC-001', 'Gobierno del Estado', c.licencia_vence
+      from choferes c where c.empresa_id = v_empresa and c.nombre = 'Juan Pérez Ramírez';
+    end;
+  end if;
 
   raise notice 'Datos de demostración listos.';
 end $$;

@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { KeyRound, Pencil, RotateCcw, Trash2 } from "lucide-react";
+import { FilePlus, KeyRound, Pencil, Phone, RotateCcw, Trash2 } from "lucide-react";
 import { EtiquetaRenta } from "@/components/EtiquetaRenta";
-import { formatoFecha } from "@/lib/fechas";
+import { TablaDocumentos } from "@/components/TablaDocumentos";
+import { esSeguro } from "@/lib/documentos";
+import { documentosDe } from "@/lib/documentos-servidor";
+import { formatoFecha, hoyMexico } from "@/lib/fechas";
 import type { EstadoRenta } from "@/lib/rentas";
 import { EtiquetaEstado } from "@/components/EtiquetaEstado";
 import { puede, soloPropios, type Modulo } from "@/lib/permisos";
@@ -19,6 +22,7 @@ export const metadata: Metadata = { title: "Detalle de unidad" };
 const SECCIONES: { clave: string; titulo: string; modulo: Modulo | null; descripcion: string }[] = [
   { clave: "datos", titulo: "Datos", modulo: null, descripcion: "" },
   { clave: "rentas", titulo: "Rentas", modulo: "rentas", descripcion: "Historial de rentas de esta unidad" },
+  { clave: "documentos", titulo: "Documentos", modulo: "documentos", descripcion: "Pólizas, tarjeta de circulación, verificaciones y permisos" },
   { clave: "combustible", titulo: "Combustible", modulo: "combustible", descripcion: "Cargas, litros y rendimiento (km/l)" },
   { clave: "mantenimiento", titulo: "Mantenimiento", modulo: "mantenimiento", descripcion: "Servicios, órdenes de taller y próximos mantenimientos" },
   { clave: "gastos", titulo: "Gastos", modulo: "gastos", descripcion: "Gastos asignados a esta unidad y costo por km" },
@@ -29,6 +33,7 @@ const AVISOS: Record<string, { texto: string; tipo: "ok" | "error" }> = {
   reactivada: { texto: "La unidad se reactivó.", tipo: "ok" },
   "en-renta": { texto: "No se puede dar de baja una unidad que está en renta.", tipo: "error" },
   "sin-permiso": { texto: "No tienes permiso para hacer este cambio.", tipo: "error" },
+  "documento-eliminado": { texto: "El documento se eliminó junto con sus archivos.", tipo: "ok" },
   "no-guardado": { texto: "No se pudo guardar el cambio; el estado de la unidad cambió. Revisa e intenta de nuevo.", tipo: "error" },
 };
 
@@ -77,6 +82,15 @@ export default async function PaginaVehiculo({ params, searchParams }: PageProps
       .limit(20);
     rentas = (data ?? []) as unknown as FilaRenta[];
   }
+  // Documentos: se cargan en su pestaña y en Datos (para el teléfono de siniestros del seguro vigente).
+  const verDocumentos = puedeVerModulo(usuario, "documentos");
+  const documentos = verDocumentos && (seccion.clave === "documentos" || seccion.clave === "datos")
+    ? await documentosDe("vehiculo_id", id) : [];
+  const seguroVigente = documentos.find((d) => !d.reemplazado && esSeguro(d.tipo?.nombre)
+    && d.estado_vencimiento !== "vencido" && d.telefono_siniestros);
+  const puedeAgregarDocumento = verDocumentos && puede(usuario.rol, "documentos", "crear");
+  const hoy = hoyMexico();
+
   const puedeRentar = puedeVerModulo(usuario, "rentas") && puede(usuario.rol, "rentas", "crear") && !esBaja;
 
   const datos: [string, string][] = [
@@ -162,6 +176,18 @@ export default async function PaginaVehiculo({ params, searchParams }: PageProps
 
       {seccion.clave === "datos" ? (
         <section className="space-y-4">
+          {seguroVigente && (
+            <a href={`tel:${seguroVigente.telefono_siniestros?.replace(/[^\d+]/g, "")}`}
+              className="flex flex-wrap items-center gap-3 rounded-xl bg-red-50 p-4 text-red-800 ring-1 ring-red-200 transition hover:bg-red-100">
+              <Phone className="h-6 w-6" aria-hidden />
+              <span>
+                <span className="block text-xs font-semibold tracking-wide uppercase">
+                  Siniestros · {seguroVigente.proveedor ?? "Aseguradora"}{seguroVigente.numero ? ` · póliza ${seguroVigente.numero}` : ""}
+                </span>
+                <span className="text-xl font-bold tabular-nums">{seguroVigente.telefono_siniestros}</span>
+              </span>
+            </a>
+          )}
           <dl className="grid gap-x-6 gap-y-4 rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200 sm:grid-cols-2 lg:grid-cols-3">
             {datos.map(([etiqueta, valor]) => (
               <div key={etiqueta}>
@@ -175,6 +201,23 @@ export default async function PaginaVehiculo({ params, searchParams }: PageProps
               <p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">Notas</p>
               <p className="mt-1 text-sm whitespace-pre-line text-slate-900">{vehiculo.notas}</p>
             </div>
+          )}
+        </section>
+      ) : seccion.clave === "documentos" ? (
+        <section className="space-y-3">
+          {puedeAgregarDocumento && !esBaja && (
+            <Link href={`/documentos/nuevo?vehiculo=${id}`}
+              className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-700">
+              <FilePlus className="h-4 w-4" aria-hidden />
+              Agregar documento
+            </Link>
+          )}
+          {documentos.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-500">
+              Esta unidad aún no tiene documentos (póliza, tarjeta de circulación, verificación…).
+            </p>
+          ) : (
+            <TablaDocumentos documentos={documentos} hoy={hoy} />
           )}
         </section>
       ) : seccion.clave === "rentas" ? (

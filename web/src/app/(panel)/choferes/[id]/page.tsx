@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Pencil, RotateCcw, UserX } from "lucide-react";
+import { FilePlus, Pencil, RotateCcw, UserX } from "lucide-react";
 import { BotonConfirmar } from "@/components/BotonConfirmar";
 import { EtiquetaLicencia } from "@/components/EtiquetaLicencia";
+import { TablaDocumentos } from "@/components/TablaDocumentos";
+import { documentosDe } from "@/lib/documentos-servidor";
 import {
   DIAS_AVISO_LICENCIA, TIPOS_LICENCIA, estadoLicencia, nombreLicencia, textoDiasLicencia,
 } from "@/lib/choferes";
@@ -26,6 +28,7 @@ const AVISOS: Record<string, { texto: string; tipo: "ok" | "error" }> = {
   asignada: { texto: "Unidad asignada.", tipo: "ok" },
   quitada: { texto: "La unidad quedó sin chofer.", tipo: "ok" },
   "sin-permiso-unidad": { texto: "No tienes permiso para cambiar el chofer de las unidades.", tipo: "error" },
+  "documento-eliminado": { texto: "El documento se eliminó junto con sus archivos.", tipo: "ok" },
   "no-guardado": { texto: "No se pudo guardar el cambio; recarga la página e intenta de nuevo.", tipo: "error" },
 };
 
@@ -33,6 +36,7 @@ const PESTANAS = [
   { clave: "datos", titulo: "Datos" },
   { clave: "unidades", titulo: "Unidades asignadas" },
   { clave: "licencia", titulo: "Licencia" },
+  { clave: "documentos", titulo: "Documentos" },
 ] as const;
 
 type FilaUnidad = {
@@ -117,7 +121,11 @@ export default async function PaginaChofer({ params, searchParams }: PageProps<"
     ...(chofer.baja_en ? [["Baja", fechaHora(chofer.baja_en)] as [string, string]] : []),
   ];
 
-  const pestanas = PESTANAS.filter((p) => p.clave !== "unidades" || verUnidades);
+  const verDocumentos = puedeVerModulo(usuario, "documentos");
+  const documentos = verDocumentos && pestana.clave === "documentos" ? await documentosDe("chofer_id", id) : [];
+  const puedeAgregarDocumento = verDocumentos && puede(usuario.rol, "documentos", "crear") && chofer.activo;
+
+  const pestanas = PESTANAS.filter((p) => (p.clave !== "unidades" || verUnidades) && (p.clave !== "documentos" || verDocumentos));
 
   return (
     <div className="space-y-6">
@@ -204,7 +212,24 @@ export default async function PaginaChofer({ params, searchParams }: PageProps<"
         })}
       </nav>
 
-      {pestana.clave === "licencia" ? (
+      {pestana.clave === "documentos" && verDocumentos ? (
+        <section className="space-y-3">
+          {puedeAgregarDocumento && (
+            <Link href={`/documentos/nuevo?chofer=${id}`}
+              className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-700">
+              <FilePlus className="h-4 w-4" aria-hidden />
+              Agregar documento
+            </Link>
+          )}
+          {documentos.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-500">
+              Aún no tiene documentos (copia de la licencia, constancias, exámenes médicos…).
+            </p>
+          ) : (
+            <TablaDocumentos documentos={documentos} hoy={hoy} />
+          )}
+        </section>
+      ) : pestana.clave === "licencia" ? (
         <section className="grid gap-4 lg:grid-cols-3">
           <dl className="grid gap-x-6 gap-y-4 rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200 sm:grid-cols-2 lg:col-span-2">
             <div>
@@ -230,7 +255,7 @@ export default async function PaginaChofer({ params, searchParams }: PageProps<"
             <p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">Vigencia</p>
             <div className="mt-2"><EtiquetaLicencia estado={lic.estado} /></div>
             <p className="mt-2 text-sm text-slate-700">{textoDiasLicencia(lic.dias)}</p>
-            <p className="mt-3 text-xs text-slate-500">La copia escaneada de la licencia se podrá adjuntar con el módulo Documentos.</p>
+            <p className="mt-3 text-xs text-slate-500">La foto de la licencia se guarda en la pestaña Documentos (tipo “Licencia de conducir”).</p>
           </div>
         </section>
       ) : pestana.clave === "unidades" && verUnidades ? (

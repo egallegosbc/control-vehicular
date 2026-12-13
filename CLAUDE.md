@@ -17,17 +17,39 @@ Instrucciones para Claude Code en este repositorio. Responde siempre en **españ
 
 ## Fase actual: Fase 1 (MVP)
 
-Hecho: esquema de base de datos, login, menú por rol, tablero básico, páginas vacías por módulo.
+Hecho: esquema, login, menú por rol, tablero, **Vehículos**, **Rentas** (folio por empresa), **Clientes**
+(datos SAT, lista negra, estado de cuenta) y **Choferes** (licencia con semáforo, baja que libera unidades).
 
 Siguiente, en este orden (cada punto = una rama y un PR):
 
-1. **Vehículos**: lista con búsqueda y filtros (tipo, estado, sucursal), alta, edición, detalle, baja lógica.
-2. **Rentas**: registro (unidad, cliente, destino, fechas, tarifa, IVA, pago dividido), tabla con filtros,
-   devolución con km de regreso. Respeta el bloqueo de doble renta (`sin_doble_renta`).
-3. Clientes · Choferes · Documentos y seguros (alertas de vencimiento) · Combustible · Mantenimiento ·
-   Gastos y costos · Reportes/KPIs (todos los de la app anterior + costo por km y rentabilidad por unidad) ·
-   Usuarios · Configuración (catálogos) · Bitácora.
-4. Importar y exportar Excel; exportar PDF.
+1. **Documentos y seguros**: alertas de vencimiento y archivos adjuntos (foto o PDF). Aquí nace la base
+   reutilizable de archivos y fotos (subir desde la cámara del celular) que usan los módulos siguientes.
+2. **Inspección de la unidad con fotos**: fotos guiadas (frente, atrás, lados, tablero con km, llantas),
+   kilometraje y notas de daños; historial por unidad. Se usa también al entregar y recibir una renta.
+3. **Combustible**: gasolinera, litros, monto, km y foto del ticket; **rendimiento km/l por vehículo**.
+4. **Mantenimiento**: qué se hizo, km, taller, costo y **facturas** (PDF, XML del CFDI o foto); planes por
+   km o por fecha con aviso.
+5. **Gastos y costos**.
+6. **Exportar en todos los módulos**: Excel (exceljs) y PDF descargable (@react-pdf/renderer) con el
+   crédito de EE Solutions. Cada módulo nuevo debe nacer con su botón de exportar.
+7. **Reportes/KPIs** (los de la app anterior + costo por km, rendimiento y rentabilidad por unidad) ·
+   **Usuarios** (incluye ligar un chofer a su usuario) · **Configuración** (catálogos y **área de uso**) ·
+   **Bitácora** (incluye historial de unidades por chofer).
+
+## Fase 2: abrir el producto a cualquier área
+
+- **Área de uso libre**: al registrarse, la cuenta escribe en qué la usará (familia, flotilla, arrendadora,
+  transporte, taxis, taller, gobierno…). Es texto libre; la app solo sugiere ejemplos, nunca una lista fija.
+- Registro de cuentas por el propio usuario, planes y cobro.
+- Lenguaje y menú que no supongan una empresa (ej. una familia no necesita sucursales ni clientes):
+  se apagan módulos, no se hacen productos separados.
+- Importar desde Excel. Avisos por correo de vencimientos y mantenimientos.
+
+## Fase 3: automatización
+
+- Lectura con IA del kilometraje (foto del tablero) y del monto/gasolinera (foto del ticket).
+- Lectura del XML del CFDI de las facturas para llenar el gasto solo.
+- App instalable en el celular (PWA) para capturar sin conexión.
 
 ## Cómo trabajar con el usuario (obligatorio)
 
